@@ -1,17 +1,22 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
 // One note: a checkbox and its text, cut to a few lines until expanded. A
 // folder has its icon for the checkbox and says how many open notes it holds.
-// The buttons show while the cursor is on the row, and a text field takes the
-// text's place while editing. Both are built only then, to keep long lists light.
+// The buttons show while the cursor is on the row, and a text box that grows
+// takes the text's place while editing. Both are built only then, to keep long
+// lists light.
 CursorSurface {
   id: row
 
   property var note: ({ text: "", done: false })
   property bool editing: false
+  // What the text box starts with, and the most it takes.
+  property string draft: ""
+  property int maxLength: 1000
   property bool folder: false
   property int openNotes: 0
   // Picked up to go to another folder.
@@ -20,6 +25,8 @@ CursorSurface {
   // where the buttons would be.
   property bool result: false
   property string markup: ""
+  // A note's text as styled text when it has links, else "".
+  property string linked: ""
   property string place: ""
   // Shows the whole text rather than its first lines.
   property bool expanded: false
@@ -34,10 +41,14 @@ CursorSurface {
   // The pointer is over the row, at this place in the window.
   signal pointed(real x, real y)
   signal toggled()
+  signal linkClicked(string url)
   signal expandRequested()
   signal sendRequested()
   signal editRequested()
   signal deleteRequested()
+  signal drafted(string text)
+  // Where the text cursor is in the row, as it moves.
+  signal caretMoved(real top, real bottom)
   signal committed(string text)
   signal canceled()
 
@@ -58,7 +69,12 @@ CursorSurface {
       var at = mapToItem(null, mouse.x, mouse.y)
       row.pointed(at.x, at.y)
     }
-    onClicked: row.toggled()
+    onClicked: function(mouse) {
+      var at = mapToItem(label, mouse.x, mouse.y)
+      var url = row.linked !== "" ? label.linkAt(at.x, at.y) : ""
+      if (url !== "") row.linkClicked(url)
+      else row.toggled()
+    }
   }
 
   Text {
@@ -84,8 +100,9 @@ CursorSurface {
     anchors.rightMargin: row.buttonSize * 3 + Style.space(14)
     anchors.verticalCenter: parent.verticalCenter
     horizontalAlignment: Text.AlignLeft
-    textFormat: row.markup !== "" ? Text.StyledText : Text.PlainText
-    text: row.markup !== "" ? row.markup : row.note.text
+    textFormat: row.markup !== "" || row.linked !== "" ? Text.StyledText : Text.PlainText
+    text: row.markup || row.linked || row.note.text
+    linkColor: row.foreground
     wrapMode: Text.Wrap
     maximumLineCount: row.expanded ? 1000 : (row.result ? 2 : 6)
     elide: Text.ElideRight
@@ -135,7 +152,6 @@ CursorSurface {
       spacing: Style.space(2)
 
       PanelActionButton {
-        visible: !row.folder
         iconText: "󰚩"
         tooltipText: row.sendTip
         foreground: row.foreground
@@ -186,22 +202,49 @@ CursorSurface {
     anchors.rightMargin: Style.space(4)
     anchors.verticalCenter: parent.verticalCenter
     onLoaded: {
-      item.text = row.note.text
+      item.text = row.draft
       item.forceActiveFocus()
-      item.selectAll()
+      item.cursorPosition = item.length
+      if (row.folder) item.selectAll()
     }
-    sourceComponent: TextField {
-      verticalPadding: Style.space(4)
-      maximumLength: row.folder ? 60 : 1000
-      foreground: row.foreground
+    sourceComponent: Controls.TextArea {
+      id: area
+      readonly property var spec: Border.controlSpec("focus", row.foreground, Commons.Color.accent)
+      textFormat: TextEdit.PlainText
+      wrapMode: TextEdit.Wrap
+      color: row.foreground
+      selectionColor: Style.selectionFillFor(row.foreground, Commons.Color.accent)
+      selectedTextColor: row.foreground
       font.family: row.fontFamily
+      font.pixelSize: Style.font.body
+      leftPadding: Style.spacing.controlPaddingX
+      rightPadding: Style.spacing.controlPaddingX
+      topPadding: Style.space(4) + Border.top(spec)
+      bottomPadding: Style.space(4) + Border.bottom(spec)
+      background: BorderSurface {
+        color: Style.controlFill(true, false, row.foreground, Commons.Color.accent)
+        borderSpec: area.spec
+        radius: Style.cornerRadius
+      }
+      onTextChanged: {
+        // Takes no more than fits, as a text field does: what was just typed or
+        // pasted ends at the cursor.
+        var extra = length - row.maxLength
+        if (extra > 0) remove(Math.max(0, cursorPosition - extra), Math.max(extra, cursorPosition))
+        else row.drafted(text)
+      }
+      onCursorRectangleChanged: row.caretMoved(editor.y + cursorRectangle.y - topPadding,
+        editor.y + cursorRectangle.y + cursorRectangle.height + bottomPadding)
       Keys.onPressed: function(event) {
         // Accepted here, or Return would go on to the panel and tick the note.
-        // Accepted first: ending the edit takes this field away.
-        var known = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab]
-        if (known.indexOf(event.key) < 0) return
+        // Accepted first: ending the edit takes this box away.
+        var enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+        if (!enter && [Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab].indexOf(event.key) < 0) return
         event.accepted = true
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) row.committed(text)
+        if (enter && (event.modifiers & Qt.ShiftModifier) && !row.folder) {
+          remove(selectionStart, selectionEnd)
+          insert(cursorPosition, "\n")
+        } else if (enter) row.committed(text)
         else if (event.key === Qt.Key_Escape) row.canceled()
       }
     }

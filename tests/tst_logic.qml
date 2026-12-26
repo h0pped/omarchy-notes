@@ -43,15 +43,39 @@ TestCase {
     compare(JSON.stringify(list), before)
   }
 
-  function test_counts_renames_deletes_and_restores() {
+  function test_counts_and_renames() {
     var list = [folder("Work", [note("b", true), note("c")]), note("a")]
     compare(logic.count(list), 4)
     compare(logic.openCount(list), 2)
     compare(logic.rename(list, 0, "Home")[0].text, "Home")
-    var cut = logic.take(list, function(n, i) { return i === 0 })
-    same(texts(cut.kept), ["a"])
-    same(logic.restore(cut.kept, cut.removed), list)
-    same(texts(logic.restore(logic.addFolder(cut.kept, "work"), cut.removed)), ["Work 2", "work", "a"])
+  }
+
+  function test_keeps_lines_and_indents() {
+    compare(logic.clean("  a  \r\n  b\t\n\n\n\nc\n "), "a\n  b\n\nc")
+    compare(logic.clean(" \n "), "")
+    compare(logic.cleanName(" a\n b "), "a b")
+  }
+
+  function test_finds_links() {
+    function urls(text) { return logic.links(text).map(function(l) { return l.url }) }
+    same(urls("see https://a.org/x?y=1&z=2, or (www.b.org)."), ["https://a.org/x?y=1&z=2", "https://www.b.org"])
+    same(urls("https://en.wikipedia.org/wiki/Set_(game)"), ["https://en.wikipedia.org/wiki/Set_(game)"])
+    same(urls("http:// www. javascript:alert(1) file:///etc/passwd a.b"), [])
+  }
+
+  function test_links_escape_the_rest() {
+    compare(logic.linked("no link <b>"), "")
+    compare(logic.linked('<img> https://a.org/?q=1&r=2"x\n  b'),
+      '&lt;img&gt; <a href="https://a.org/?q=1&r=2">https://a.org/?q=1&amp;r=2</a>&quot;x<br>&nbsp;&nbsp;b')
+  }
+
+  function test_prompts_with_a_note_or_a_folder() {
+    verify(logic.prompt(note("a\nb"), "/f").indexOf(":\n\na\nb\n\nIf you need") > 0)
+    var text = logic.prompt(folder("Lab", [note("a\nb"), note("no", true), note("c")]), "/f")
+    verify(text.indexOf('"Lab" folder of my quick notes that I want you to implement:\n\n- a\n  b\n- c\n\nIf') > 0, text)
+    var big = folder("Big", []); for (var i = 0; i < 100; i++) big.notes.push(note("x".repeat(900)))
+    text = logic.prompt(big, "/f")
+    verify(text.length < 500 && text.indexOf("There are 100") > 0 && text.indexOf("read them from /f.") > 0, text)
   }
 
   function test_reads_cyrillic_keys_by_place() {

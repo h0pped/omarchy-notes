@@ -34,8 +34,12 @@ Panel {
   property int cursor: -1
   property int editIndex: -1
   property string editOriginal: ""
-  property var removed: []
-  property string removedFrom: ""
+  // What is being written in place of a note, kept as the note moves in the list.
+  property string editDraft: ""
+  // How things were before each change, oldest first: { entries, folder, cursor }.
+  // Only good while the file is as this panel left it, in `saved`.
+  property var history: []
+  property string saved: ""
   // True while the input line takes a new folder's name.
   property bool naming: false
   // The note picked up to go to another folder: { text, from }.
@@ -79,7 +83,10 @@ Panel {
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property Item view: panel.loadedContent
 
-  onAllChanged: if (folder !== "" && !logic.hasFolder(all, folder)) folder = ""
+  onAllChanged: {
+    if (store.text !== saved) history = []
+    if (folder !== "" && !logic.hasFolder(all, folder)) folder = ""
+  }
   onFolderChanged: { expanded = false; firstPage() }
   onCursorChanged: {
     reach(cursor)
@@ -88,8 +95,18 @@ Panel {
   }
   onNotesChanged: {
     if (cursor >= notes.length) cursor = notes.length - 1
-    if (editIndex >= 0 && (!notes[editIndex] || notes[editIndex].text !== editOriginal)) editIndex = -1
+    if (editIndex >= 0 && (!notes[editIndex] || notes[editIndex].text !== editOriginal)) followEdit()
     if (opened && notes.length === 0) focusInput()
+  }
+
+  // The file changed under an edit. Goes on with it where the note is now, or
+  // keeps what was written as a new note when that one is gone.
+  function followEdit() {
+    var index = notes.findIndex(function(n) { return n.text === editOriginal })
+    var text = editDraft
+    editIndex = index
+    if (index >= 0) { cursor = index; return }
+    if (text !== editOriginal) Qt.callLater(function() { root.add(text) })
   }
 
   function startSearch() {
@@ -145,7 +162,7 @@ Panel {
   function close() {
     controller.hide()
     endSearch()
-    editIndex = -1
+    if (editIndex >= 0) endEdit(editDraft)
     naming = false
     moving = null
   }
@@ -156,8 +173,12 @@ Panel {
   function saveAll(next) {
     if (!readable) return false
     problem = ""
-    writer.setText(logic.serialize(next))
+    var before = { entries: all, folder: folder, cursor: cursor }
+    var text = logic.serialize(next)
+    writer.setText(text)
     if (problem !== "") return false
+    saved = text
+    history = history.slice(-49).concat([before])
     var peers = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
     for (var i = 0; i < peers.length; i++)
       if (peers[i] && peers[i] !== root && typeof peers[i].reread === "function") peers[i].reread()
@@ -172,6 +193,15 @@ Panel {
     if (value === "") return false
     if (logic.count(all) >= logic.maxNotes) { problem = strings.t("error.full"); return false }
     return save(logic.add(notes, value))
+  }
+
+  // Adds the note and goes on writing it on a new line.
+  function addLonger(text) {
+    if (!add(text)) return false
+    cursor = notes.findIndex(function(n) { return !logic.isFolder(n) })
+    focusList()
+    startEdit(cursor, "\n")
+    return true
   }
 
   function startNaming() {
@@ -242,10 +272,11 @@ Panel {
     if (notes[index] && !logic.isFolder(notes[index])) save(logic.toggle(notes, index))
   }
 
-  function startEdit(index) {
+  function startEdit(index, more) {
     if (!notes[index]) return
     cursor = index
     editOriginal = notes[index].text
+    editDraft = editOriginal + (more || "")
     editIndex = index
   }
 
@@ -263,8 +294,7 @@ Panel {
     save(logic.rename(notes, index, value))
   }
 
-  // Says so in place of the hints for a moment, once it is done. The text goes
-  // in through stdin, as a big folder is too long for an argument.
+  // Says so once it is done. The text goes in through stdin, as a big folder is too long for an argument.
   function copy(entry) {
     var text = entry ? logic.copyText(entry) : ""
     if (text === "" || copier.running) return
@@ -296,24 +326,36 @@ Panel {
       stdinEnabled = false
     }
     onExited: function(code) {
-      if (code === 0) copied.restart()
+      if (code === 0) root.say(strings.t("copied"))
       else root.problem = strings.t("error.copy")
     }
   }
 
-  Timer { id: copied; interval: 1200 }
+  // Shown in place of the hints for a moment.
+  property string said: ""
+  function say(text) { said = text; saying.restart() }
+  Timer { id: saying; interval: 1500; onTriggered: root.said = "" }
 
-  // Opens the default coding agent in a new window with the note as its prompt.
-  // Passed as an argument, never through a shell, so a note can't run anything.
-  function sendToClaude(index) {
-    if (!notes[index] || logic.isFolder(notes[index])) return
-    Quickshell.execDetached(["omarchy-agent-prompt", logic.prompt(notes[index])])
+  // Only web addresses get here, and as an argument, never through a shell.
+  function openLink(url) {
+    Quickshell.execDetached(["xdg-open", url])
     close()
   }
 
-  function drop(matches) {
-    var result = logic.take(notes, matches)
-    if (result.removed.length > 0 && save(result.kept)) { removed = result.removed; removedFrom = folder }
+  function openFirstLink(index) {
+    var found = notes[index] && !logic.isFolder(notes[index]) ? logic.links(notes[index].text) : []
+    if (found.length > 0) openLink(found[0].url)
+  }
+
+  // Opens the default coding agent in a new window with the note, or a folder's
+  // unfinished notes, as its prompt.
+  // Passed as an argument, never through a shell, so a note can't run anything.
+  function sendToClaude(index) {
+    var entry = notes[index]
+    if (!entry) return
+    if (logic.isFolder(entry) && logic.openNotes(entry).length === 0) { problem = strings.t("error.nothingOpen"); return }
+    Quickshell.execDetached(["omarchy-agent-prompt", logic.prompt(entry, filePath)])
+    close()
   }
 
   function deleteAt(index) {
@@ -325,17 +367,28 @@ Panel {
       return
     }
     confirming = ""
-    drop(function(n, i) { return i === index })
+    if (entry) save(notes.filter(function(n, i) { return i !== index }))
   }
-  function clearDone() { drop(function(n) { return !logic.isFolder(n) && n.done }) }
 
+  function clearDone() {
+    var count = doneNotes
+    if (count > 0 && save(notes.filter(function(n) { return logic.isFolder(n) || !n.done })))
+      say(strings.tn("cleared", count).arg(Commons.I18n.formatNumber(count)))
+  }
+
+  // Takes back the last change, and goes to where it was made.
   function undo() {
-    if (removed.length === 0) return
-    var entries = removed.map(function(r) { return r.note })
-    if (logic.count(all) + logic.count(entries) > logic.maxNotes) { problem = strings.t("error.full"); return }
-    // Back where it was, or at the top when that folder is gone.
-    var from = logic.hasFolder(all, removedFrom) ? removedFrom : ""
-    if (saveAll(logic.withLevel(all, from, logic.restore(logic.level(all, from), removed)))) removed = []
+    if (history.length === 0) return
+    var last = history[history.length - 1], rest = history.slice(0, -1)
+    if (!saveAll(last.entries)) return
+    history = rest
+    moving = null
+    folder = last.folder
+    say(strings.t("undone"))
+    if (notes.length === 0) return
+    cursor = Math.max(0, Math.min(notes.length - 1, last.cursor))
+    focusList()
+    view.show(cursor)
   }
 
   function reorder(step) {
@@ -484,6 +537,32 @@ Panel {
         var row = rows.itemAt(index)
         if (row) flick.reveal(row)
       }
+
+      readonly property var selected: root.notes[root.cursor] || null
+      readonly property bool hasMore: !!selected && slots.count > root.cursor && canExpand(root.cursor)
+
+      // The keys worth knowing now, short enough for two lines.
+      function hints() {
+        var top = root.folder === ""
+        if (root.editIndex >= 0) return logic.isFolder(root.notes[root.editIndex]) ? ["save", "cancel"] : ["save", "newLine", "cancel"]
+        if (root.searching) return ["choose", "goTo", "escBack"]
+        if (root.naming) return ["create", "cancel"]
+        if (root.moving) return ["moving", "cancel"]
+        if (root.typing) return ["add", "addLonger", "search", "list"].concat(top ? ["ctrlFolder"] : ["back"], ["close"])
+        if (logic.isFolder(selected)) return ["open", "claude", "copy", "rename", "delete"].concat(undoing(), ["order", "folder", "search"])
+        var linked = !!selected && logic.links(selected.text).length > 0
+        return (top ? [] : ["back"]).concat(hasMore ? ["read"] : [], linked ? ["link"] : [],
+          ["done", "claude", "copy", "edit", "move", "delete"], undoing(), root.doneNotes > 0 ? ["clear"] : [],
+          hasMore || linked ? [] : ["order"], top && !(hasMore && linked) ? ["folder"] : [])
+      }
+      function undoing() { return root.history.length > 0 ? ["undo"] : [] }
+
+      // How full a note is, once that is worth knowing.
+      function room() {
+        if (root.editIndex < 0 || root.editDraft.length < logic.maxLength * 0.9) return []
+        return [strings.t("room").arg(Commons.I18n.formatNumber(root.editDraft.length)).arg(Commons.I18n.formatNumber(logic.maxLength))]
+      }
+
       reorderable: true
 
       onMoveRequested: function(dx, dy) {
@@ -511,6 +590,8 @@ Panel {
         else if (key === "m") root.moveNote()
         else if (key === "f") root.startNaming()
         else if (key === "u") root.undo()
+        else if (key === "o") root.openFirstLink(root.cursor)
+        else if (key === "d") root.clearDone()
         else if (key === "/") root.startSearch()
         else if (key === "n") root.focusInput()
       }
@@ -599,7 +680,7 @@ Panel {
               onClicked: root.startNaming()
             }
             PanelActionButton {
-              visible: root.removed.length > 0 && !root.searching
+              visible: root.history.length > 0 && !root.searching
               iconText: "󰕌"
               tooltipText: strings.t("undo")
               foreground: root.foreground
@@ -645,7 +726,9 @@ Panel {
             }
             if (event.text === "/" && text === "" && !root.naming && root.all.length > 0) root.startSearch()
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-              if (root.naming ? root.addFolder(text) : root.add(text)) { clear(); flick.contentY = 0 }
+              var added = root.naming ? root.addFolder(text)
+                : ((event.modifiers & Qt.ShiftModifier) ? root.addLonger(text) : root.add(text))
+              if (added) { clear(); flick.contentY = 0 }
             } else if (event.key === Qt.Key_Escape) {
               if (root.naming) { root.naming = false; root.problem = "" }
               else if (root.moving) root.moving = null
@@ -700,6 +783,15 @@ Panel {
           onContentYChanged: keys.growSoon()
           Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
+          // Keeps the text cursor in view, once the row has taken its new size.
+          function followSoon(item, top, bottom) { Qt.callLater(follow, item, top, bottom) }
+          function follow(item, top, bottom) {
+            if (!item.editing) return
+            list.forceLayout()
+            if (item.y + top < contentY) contentY = Math.max(0, item.y + top)
+            else if (item.y + bottom > contentY + height) contentY = item.y + bottom - height
+          }
+
           function reveal(item) {
             if (item.y < contentY || item.height > height) contentY = item.y
             else if (item.y + item.height > contentY + height) contentY = item.y + item.height - height
@@ -725,6 +817,9 @@ Panel {
                 picked: !!root.moving && !folder && root.moving.from === root.folder && root.moving.text === note.text
                 hasCursor: root.cursor === index
                 editing: root.editIndex === index
+                draft: root.editDraft
+                maxLength: folder ? logic.maxName : logic.maxLength
+                linked: folder ? "" : logic.linked(note.text)
                 foreground: root.foreground
                 fontFamily: root.fontFamily
                 expanded: hasCursor && root.expanded
@@ -738,9 +833,13 @@ Panel {
                 onExpandRequested: { root.cursor = index; root.expanded = !root.expanded }
                 onPointed: function(x, y) { root.pointAt(index, x, y) }
                 onToggled: { root.cursor = index; root.activate(index) }
+                onLinkClicked: function(url) { root.openLink(url) }
                 onSendRequested: root.sendToClaude(index)
                 onEditRequested: root.startEdit(index)
                 onDeleteRequested: root.deleteAt(index)
+                onDrafted: function(text) { if (editing) root.editDraft = text }
+                onCaretMoved: function(top, bottom) { flick.followSoon(this, top, bottom) }
+                onEditingChanged: if (!editing && hasCursor) Qt.callLater(keys.show, index)
                 onCommitted: function(text) { root.endEdit(text) }
                 onCanceled: root.endEdit("")
               }
@@ -786,16 +885,9 @@ Panel {
           width: parent.width
           wrapMode: Text.Wrap
           horizontalAlignment: Text.AlignLeft
-          text: {
-            if (copied.running) return strings.t("copied")
-            if (root.editIndex >= 0) return strings.t("hints.edit")
-            if (root.searching) return strings.t("hints.search")
-            if (root.naming) return strings.t("hints.naming")
-            if (root.moving) return strings.t("hints.moving")
-            if (root.typing) return strings.t(root.folder === "" ? "hints.input" : "hints.inputInFolder")
-            if (logic.isFolder(root.notes[root.cursor])) return strings.t("hints.folder")
-            return strings.t(root.folder === "" ? "hints.list" : "hints.listInFolder")
-          }
+          text: root.said !== "" ? root.said
+            : keys.hints().map(function(key) { return strings.t("hint." + key) }).concat(keys.room())
+              .map(function(hint) { return hint.replace(/ /g, "\u00a0") }).join("\u00a0· ")
           color: Qt.darker(root.foreground, 1.6)
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

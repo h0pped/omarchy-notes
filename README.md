@@ -17,6 +17,10 @@ Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders. 
     <td valign="top" width="50%"><b>A long note, opened with →</b><br><br><img src="screenshots/long-note.png" alt="A long note showing all of its text"></td>
     <td valign="top" width="50%"><b>Moving a note with M</b><br><br><img src="screenshots/move.png" alt="A note picked up, with a folder selected to put it in"></td>
   </tr>
+  <tr>
+    <td valign="top" width="50%"><b>Writing on with E</b><br><br><img src="screenshots/edit.png" alt="A note with several lines in the text box"></td>
+    <td valign="top" width="50%"><b>Links, opened with O</b><br><br><img src="screenshots/link.png" alt="A note with a web address in it"></td>
+  </tr>
 </table>
 
 ## Install
@@ -41,19 +45,30 @@ The panel opens in the typing line. Press `↓` for the list.
 | Key | Action |
 |---|---|
 | `Enter` | Add the note (while typing) |
+| `Shift+Enter` | Add it and keep writing on a new line |
 | `Space` | Tick a note |
 | `→` / `←` | Open / leave a folder, or show all of a long note / fold it |
 | `/` | Search every folder (while typing, only on an empty line) |
 | `F`, or `Ctrl+F` while typing | New folder |
 | `M` | Pick up a note, then put it in the folder you go to |
-| `C` | Send the note to the default coding agent |
+| `C` | Send the note, or a folder's unfinished notes, to the default coding agent |
+| `O` | Open the note's link, the first if it has several; clicking opens any of them |
 | `Super+C`, or `Ctrl+C` | Copy the note, or all the notes in a folder |
-| `E` / `X` / `U` | Edit / delete / undo |
+| `E` | Edit: `Enter` saves, `Shift+Enter` starts a new line, `Esc` cancels |
+| `X` | Delete |
+| `D` | Delete the finished notes in the open folder |
+| `U` | Undo, back through the last 50 changes |
 | `Ctrl+↑` / `Ctrl+↓` | Reorder |
 | `N` | Back to the typing line |
 | `Esc` | Close |
 
 Letter keys work on Cyrillic layouts too: press the same key as in English.
+
+## Editing and undo
+
+A note can have several lines, up to 1000 characters in all. Closing the panel in the middle of an edit saves it.
+
+Undo covers every change made in the panel. Once another program changes the file there is nothing to undo, so that its changes aren't lost.
 
 ## Search
 

@@ -13,6 +13,10 @@ ShellRoot {
   property var card
   property int step: 0
   property var heights: []
+  property string before: ""
+  // Saves the file as another program would.
+  function outside(entries) { otherProgram.setText(JSON.stringify(entries)) }
+  FileView { id: otherProgram; path: Quickshell.env("XDG_DATA_HOME") + "/quick-notes/notes.json"; preload: false; atomicWrites: true; blockWrites: true }
 
   function key(k, modifiers) { events.keyClick(k, modifiers || 0, -1) }
   function type(text) { for (var i = 0; i < text.length; i++) events.keyClickChar(text[i], 0, -1) }
@@ -45,6 +49,16 @@ ShellRoot {
   function selected() {
     var list = flick(w.view), row = rows().filter(function(c) { return c.hasCursor })[0]
     return row ? { text: row.note.text, inView: row.y >= list.contentY - 1 && row.y + row.height <= list.contentY + list.height + 1 } : null
+  }
+  // How many lines the hints take; there is room for two.
+  function hintLines() { var c = flick(w.view).parent.children; for (var i = c.length - 1; i >= 0; i--) if (c[i].lineCount) return c[i].lineCount }
+  function editor() { return find(w.view, function(c) { return c.cursorRectangle !== undefined && c.wrapMode !== undefined && c.cursorDelegate !== undefined && c.lineCount !== undefined }) }
+  function find(item, test) {
+    for (var i = 0; i < item.children.length; i++) {
+      var found = test(item.children[i]) ? item.children[i] : find(item.children[i], test)
+      if (found) return found
+    }
+    return null
   }
   function names() { return w.notes.map(function(n) { return n.text }) }
   function seen() { if (card.opacity > 0) heights.push(Math.round(card.height)) }
@@ -91,6 +105,60 @@ ShellRoot {
     // More than fits in one argument to a command.
     copybig: [ function() { w.focusList(); w.cursor = 0; key(Qt.Key_C, Qt.ControlModifier) } ],
     copysearch: [ function() { type("/habit") }, function() { key(Qt.Key_C, Qt.ControlModifier); check("copying keeps the search", w.searching, true) } ],
+    edit: [
+      function() { type("One"); key(Qt.Key_Return, Qt.ShiftModifier) },
+      function() { check("Shift+Enter adds and keeps writing", [w.notes[w.editIndex].text, w.editDraft], ["One", "One\n"]); type("two"); key(Qt.Key_Return, Qt.ShiftModifier); type("  three"); key(Qt.Key_Return) },
+      function() { check("Enter saves every line", [w.notes[2].text, w.editIndex], ["One\ntwo\n  three", -1]); check("it shows three lines", rows()[2].height > rows()[3].height * 1.4 || rows()[2].height > 50, true); type("e") },
+      function() { type("zzz"); key(Qt.Key_Escape); check("Esc keeps the note as it was", w.notes[2].text, "One\ntwo\n  three"); check("Esc only leaves the edit", w.opened, true); type("e") },
+      function() { type("!"); w.close(); check("closing saves the edit", w.notes[2].text, "One\ntwo\n  three!"); w.open() },
+      function() { w.focusList(); w.cursor = 4; type("e") },
+      function() { var e = editor(); check("the cursor starts at the end", e.cursorPosition, e.length); for (var i = 0; i < 60; i++) key(Qt.Key_Return, Qt.ShiftModifier); type("end") },
+      function() {
+        var e = editor(), list = flick(w.view), y = e.mapToItem(list, 0, e.cursorRectangle.y).y
+        check("a tall edit keeps its cursor in view", y >= 0 && y + e.cursorRectangle.height <= list.height + 1, true)
+        check("the hints still fit", hintLines() <= 2, true)
+        e.text = "a".repeat(990); e.cursorPosition = 5; e.insert(5, "b".repeat(50))
+        check("it takes no more than fits", [e.length, e.text.slice(990)], [1000, "a".repeat(10)]); key(Qt.Key_Escape)
+      },
+      function() { w.cursor = 2; type("e") },
+      // Another program adds a note above the one being written.
+      function() { type(" more"); outside([{ text: "From outside", done: false }].concat(w.all)) },
+      function() { check("the edit goes along when the list changes", [w.notes[w.editIndex].text, w.editDraft], ["One\ntwo\n  three!", "One\ntwo\n  three! more"]); outside(w.all.filter(function(n) { return n.text.indexOf("One") !== 0 })) },
+      function() { check("and is kept when its note is deleted", names().indexOf("One\ntwo\n  three! more") >= 0, true); key(Qt.Key_Down); w.focusList(); w.cursor = names().indexOf("Lab ideas"); type("e") },
+      function() { type("Ideas"); key(Qt.Key_Return, Qt.ShiftModifier); check("a folder's name stays on one line", w.all.some(function(n) { return n.text === "Ideas" && !!n.notes }), true) }
+    ],
+    undo: [
+      function() { before = JSON.stringify(w.all); w.focusList(); w.cursor = 2; key(Qt.Key_Space); type("e") },
+      function() { type(" now"); key(Qt.Key_Return); key(Qt.Key_Down, Qt.ControlModifier); w.cursor = 3; type("m"); w.cursor = 0; type("m"); w.cursor = 0; key(Qt.Key_Right) },
+      function() { type("x"); type("d"); check("D clears what is finished", names().indexOf("Pick a name for the lab"), -1); check("six changes to take back", w.history.length, 6); type("uu") },
+      function() { check("U goes back into the folder", [w.folder, w.notes.length], ["Lab ideas", 5]); type("u"); check("then to where the note was", [w.folder, w.all[0].notes.length], ["", 4]); type("uuu"); check("and all the way", JSON.stringify(w.all) === before, true); check("nothing is left to undo", w.history.length, 0); type("u"); check("one more does nothing", JSON.stringify(w.all) === before, true) },
+      function() { w.cursor = 2; type("x"); outside(w.all.concat([{ text: "From outside", done: false }])) },
+      function() { type("u"); check("undo leaves changes from outside alone", [w.history.length, names().indexOf("From outside") >= 0], [0, true]) }
+    ],
+    // tests/panel looks at what was opened and what was sent to Claude.
+    link: [
+      function() { outside([{ text: "Read this\nat https://example.org/a?b=1&c=2, soon", done: true }].concat(w.all)) },
+      function() { w.focusList(); w.cursor = 0 },
+      function() { check("the hints fit with a link", hintLines() <= 2, true); type("o"); check("O closes the panel", w.opened, false) }
+    ],
+    linkclick: [
+      function() { outside([{ text: "https://example.org/a?b=1&c=2", done: false }].concat(w.all)) },
+      function() { w.focusList(); var row = rows()[0]; events.mouseClick(row, 12, row.height / 2, Qt.LeftButton, 0, -1); check("a click beside the link ticks", w.notes[0].done, true)
+        events.mouseClick(row, 60, row.height / 2, Qt.LeftButton, 0, -1); check("a click on it opens it instead", [w.notes[0].done, w.opened], [true, false]) }
+    ],
+    claude: [ function() { w.focusList(); w.cursor = 2; type("c"); check("C closes the panel", w.opened, false) } ],
+    claudefolder: [
+      function() { w.focusList(); w.cursor = 0; type("c"); check("C on a folder closes the panel", w.opened, false) }
+    ],
+    // The most hints there can be, in every place.
+    hints: [
+      function() { outside([{ text: "Lab", notes: [{ text: "x ".repeat(300) + "https://a.org", done: false }, { text: "short", done: false }, { text: "b", done: true }] }].concat(w.all)) },
+      function() { w.focusList(); w.cursor = 1; w.reorder(1); check("fits typing", hintLines() <= 2, true) },
+      function() { w.cursor = 0; check("fits a folder", hintLines() <= 2, true) }, function() { w.cursor = 3; check("fits a note", hintLines() <= 2, true) },
+      function() { w.cursor = 0; key(Qt.Key_Right) },
+      function() { w.cursor = 1; key(Qt.Key_Space); w.undo(); key(Qt.Key_Space); w.cursor = 0 }, function() { check("fits a long note with a link, in a folder", hintLines() <= 2, true) },
+      function() { w.cursor = 1; check("fits a note in a folder", hintLines() <= 2, true) }, function() { w.focusInput(); check("fits typing in a folder", hintLines() <= 2, true) }
+    ],
     // The size must not change while the panel can be seen, or it flickers.
     steady: [
       function() { heights = []; w.close(); w.view.input.focus = false; check("closing hides it at once", card.opacity, 0) },
@@ -126,7 +194,13 @@ ShellRoot {
       function() { key(Qt.Key_Left); type("/ha") }, function() { shot("search") },
       function() { key(Qt.Key_Escape); key(Qt.Key_Down); type("f"); type("Reading list") }, function() { shot("new-folder") },
       function() { w.view.input.clear(); key(Qt.Key_Escape); key(Qt.Key_Down); w.cursor = 3; key(Qt.Key_Right) }, function() { shot("long-note") },
-      function() { key(Qt.Key_Left); w.cursor = 2; type("m"); w.cursor = 0 }, function() { shot("move") }
+      function() { key(Qt.Key_Left); w.cursor = 2; type("m"); w.cursor = 0 }, function() { shot("move") },
+      function() {
+        key(Qt.Key_Escape)
+        outside([{ text: "Rust book club", notes: [{ text: "Read before Friday:\nhttps://doc.rust-lang.org/book\n\nThen try:\n  - ownership\n  - borrowing", done: false }, { text: "Pick a day", done: true }] }].concat(w.all))
+      },
+      function() { w.cursor = 0; key(Qt.Key_Right) }, function() { shot("link") },
+      function() { type("e"); key(Qt.Key_Return, Qt.ShiftModifier); type("  - lifetimes") }, function() { shot("edit") }
     ]
   })
 

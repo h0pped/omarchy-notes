@@ -14,6 +14,7 @@ together() {
   for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 }
 together keys steady long copy copyterminal copysearch copybig
+together edit undo hints link linkclick claude claudefolder
 # English, Russian, Ukrainian with nothing beside it, Bulgarian and Serbian
 together layout:us:0 layout:us,ru:1 layout:ua:0 layout:us,bg:1 layout:rs:0
 ./panel speed || failed=1

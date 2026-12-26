@@ -11,6 +11,7 @@ QtObject {
   readonly property int maxNotes: 500
   readonly property int maxLength: 1000
   readonly property int maxName: 60
+  readonly property int maxPrompt: 20000
 
   function isFolder(entry) { return !!entry && Array.isArray(entry.notes) }
 
@@ -42,11 +43,13 @@ QtObject {
 
   function serialize(entries) { return JSON.stringify(entries, null, 2) + "\n" }
 
+  // Keeps lines and what they are indented by, but not space nobody can see.
   function clean(text) {
-    return String(text || "").replace(/\s+/g, " ").trim().slice(0, maxLength)
+    return String(text || "").replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/[^\S\n]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n").trim()
   }
 
-  function cleanName(text) { return clean(text).slice(0, maxName).trim() }
+  function cleanName(text) { return String(text || "").replace(/\s+/g, " ").trim().slice(0, maxName).trim() }
 
   function folderIndex(entries, name) {
     for (var i = 0; i < entries.length; i++)
@@ -83,11 +86,22 @@ QtObject {
     return replace(entries, folderIndex(entries, folder), { text: folder, notes: list })
   }
 
-  // What "Send to Claude" starts the new session with.
-  function prompt(note) {
-    return "Here's a note from my quick notes that I want you to implement:\n\n"
-      + note.text
-      + "\n\nIf you need more context, interview me first with 3-5 short questions. If it's already clear, just start."
+  function openNotes(folder) { return folder.notes.filter(function(n) { return !n.done }) }
+
+  // What "Send to Claude" starts the new session with: a note, or what is
+  // unfinished in a folder. A program can only be given so much text, so a
+  // very big folder is named, with the file it is in.
+  function prompt(entry, path) {
+    var start = "Here's a note from my quick notes that I want you to implement:\n\n" + entry.text
+    if (isFolder(entry)) {
+      var list = openNotes(entry).map(function(n) { return "- " + n.text.replace(/\n/g, "\n  ") }).join("\n")
+      var name = 'the "' + entry.text + '" folder of my quick notes'
+      start = list.length <= maxPrompt
+        ? "Here are the notes from " + name + " that I want you to implement:\n\n" + list
+        : "I want you to implement the unfinished notes from " + name + ". There are " + openNotes(entry).length
+          + ", too many to put here, so read them from " + path + "."
+    }
+    return start + "\n\nIf you need more context, interview me first with 3-5 short questions. If it's already clear, just start."
   }
 
   // What copying puts on the clipboard: a note's text, or a folder's notes with
@@ -141,29 +155,33 @@ QtObject {
     return withLevel(next, to, list)
   }
 
-  // { kept, removed }, where removed remembers each entry's place for restore().
-  function take(list, matches) {
-    var kept = [], removed = []
-    list.forEach(function(n, i) {
-      if (matches(n, i)) removed.push({ note: n, index: i })
-      else kept.push(n)
-    })
-    return { kept: kept, removed: removed }
+  // --- Links ----------------------------------------------------------------
+
+  // Web addresses in a text, as { start, end, url }. A full stop or bracket
+  // that ends the sentence rather than the address is left out.
+  function links(text) {
+    var found = [], pattern = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi, match
+    while ((match = pattern.exec(text)) !== null) {
+      var shown = match[0].replace(/[.,;:!?'\u2026]+$/, "")
+      while (/[)\]}]$/.test(shown) && !/[(\[{]/.test(shown)) shown = shown.slice(0, -1).replace(/[.,;:!?']+$/, "")
+      if (/^(https?:\/\/|www\.)./i.test(shown))
+        found.push({ start: match.index, end: match.index + shown.length, url: (/^www/i.test(shown) ? "https://" : "") + shown })
+    }
+    return found
   }
 
-  // A folder whose name was taken meanwhile comes back with a number after it.
-  function restore(list, removed) {
-    var next = list.slice()
-    removed.forEach(function(r) {
-      var entry = r.note
-      if (isFolder(entry)) {
-        var name = entry.text
-        for (var i = 2; hasFolder(next, name); i++) name = entry.text.slice(0, maxName - 4) + " " + i
-        entry = { text: name, notes: entry.notes }
-      }
-      next.splice(Math.min(r.index, next.length), 0, entry)
+  // A text with its addresses as links, or "" when it has none. The rest is
+  // escaped, and keeps its lines and spaces. The address isn't, as Qt gives it
+  // back as written; it can't hold a quote or a bracket that would end it.
+  function linked(text) {
+    var spans = links(text), out = "", at = 0
+    if (spans.length === 0) return ""
+    function plain(part) { return escapeText(part).replace(/ {2}/g, "&nbsp;&nbsp;").replace(/\n/g, "<br>") }
+    spans.forEach(function(s) {
+      out += plain(text.slice(at, s.start)) + '<a href="' + s.url + '">' + escapeText(text.slice(s.start, s.end)) + "</a>"
+      at = s.end
     })
-    return next
+    return out + plain(text.slice(at))
   }
 
   // --- Search ---------------------------------------------------------------
@@ -192,7 +210,7 @@ QtObject {
     return folded[c]
   }
 
-  function words(query) { return fold(clean(query)).split(" ").filter(function(w) { return w !== "" }) }
+  function words(query) { return fold(query).split(/\s+/).filter(function(w) { return w !== "" }) }
 
   // Everything that can be found, folded once so that typing only compares.
   function searchIndex(entries) {
@@ -269,7 +287,7 @@ QtObject {
   // --- Keys -----------------------------------------------------------------
 
   // Where the letter keys are, as Wayland numbers keys.
-  readonly property var places: ({ 26: "e", 30: "u", 41: "f", 43: "h", 44: "j", 45: "k", 46: "l",
+  readonly property var places: ({ 26: "e", 30: "u", 32: "o", 40: "d", 41: "f", 43: "h", 44: "j", 45: "k", 46: "l",
     53: "x", 54: "c", 57: "n", 58: "m", 61: "/" })
 
   // The Latin letter on a key that typed a Cyrillic one, or "". It goes by the

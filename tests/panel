@@ -26,6 +26,12 @@ case $suite in
   *) cat "$here/notes.json" ;;
 esac >"$work/data/quick-notes/notes.json"
 
+# Stand-ins, so that nothing really opens.
+mkdir "$work/bin"
+printf '#!/bin/bash\nprintf "%%s" "$*" >"%s/opened"\n' "$work" | tee "$work/bin/xdg-open" >"$work/bin/omarchy-agent-prompt"
+chmod +x "$work/bin/"*
+export PATH=$work/bin:$PATH
+
 cat >"$work/sway" <<C
 xwayland disable
 output HEADLESS-1 resolution 1536x960
@@ -38,6 +44,9 @@ case $suite in
   copy | layout) want="Try the new terminal font" ;;
   copyterminal) want=$'Coffee beans\nOat milk' ;;
   copybig) want=$(jq -r '.[0].notes[].text' "$work/data/quick-notes/notes.json") ;;
+  link | linkclick) opened="https://example.org/a?b=1&c=2" ;;
+  claude) opened=$'Here\'s a note from my quick notes that I want you to implement:\n\nTry the new terminal font\n\nIf' ;;
+  claudefolder) opened=$'Here are the notes from the "Lab ideas" folder of my quick notes that I want you to implement:\n\n- Habit tracker in the bar\n- Clipboard history with search\n- Pomodoro timer that dims the screen\n\nIf' ;;
   copysearch) want="Habit tracker in the bar" ;;
 esac
 {
@@ -47,6 +56,10 @@ esac
   if [[ -n ${want:-} ]]; then
     got=$(<"$work/clipboard")
     [[ $got == "$want" ]] && echo "PASS clipboard holds it" || echo "FAIL clipboard holds \"${got:0:40}\" (${#got} characters), expected \"${want:0:40}\" (${#want})"
+  fi
+  if [[ -n ${opened:-} ]]; then
+    got=$(cat "$work/opened" 2>/dev/null)
+    [[ $got == "$opened"* ]] && echo "PASS it was opened" || echo "FAIL opened \"${got:0:200}\""
   fi
 } >"$work/out"
 sed "s/^/  /; s/^  \(PASS\|FAIL\)/  \1 [$name]/" "$work/out"
