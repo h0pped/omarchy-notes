@@ -1,5 +1,5 @@
 #!/bin/bash
-# Every test: the list logic, then the panel. Speed is measured on its own, so
+# Every test: the list logic, the notes command, then the panel. Speed is measured on its own, so
 # the others don't slow it down.
 cd "$(dirname "$0")" || exit 1
 testrunner=/usr/lib/qt6/bin/qmltestrunner
@@ -8,6 +8,7 @@ for tool in $testrunner sway quickshell jq wl-paste cc wayland-scanner; do
 done
 failed=0
 QT_QPA_PLATFORM=offscreen $testrunner -silent -input tst_logic.qml || failed=1
+./command || failed=1
 together() {
   jobs=()
   for suite; do ./panel $suite & jobs+=($!); done

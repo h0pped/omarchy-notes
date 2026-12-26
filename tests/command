@@ -1,0 +1,83 @@
+#!/bin/bash
+# The notes command and the links to it, with made-up notes in a folder of its own.
+cd "$(dirname "$0")/.." || exit 1
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+export XDG_DATA_HOME=$work/data
+file=$work/data/quick-notes/notes.json
+failed=0 checks=0
+
+check() { # what, got, expected
+  (( ++checks ))
+  [[ $2 == "$3" ]] || { failed=1; printf '  FAIL [command] %s\n    got:      %s\n    expected: %s\n' "$1" "${2:0:300}" "${3:0:300}"; }
+}
+notes() { bin/notes "$@" 2>&1; }
+put() { mkdir -p "${file%/*}"; printf '%s' "$1" >"$file"; }
+# Every note and folder on one line: Work{Ideas{} -a +b}, + being ticked
+all() { jq -r 'def s: map(if .notes then "\(.text){\(.notes | s)}" else (if .done then "+" else "-" end) + .text end) | join(" "); s' "$file"; }
+refused() { # what, part of the error, command...
+  local what=$1 part=$2 before got; shift 2
+  before=$(cat "$file"); got=$(notes "$@") && got="no error: $got"
+  [[ $got == *"$part"* ]] && got=$part
+  check "$what" "$got" "$part"; check "$what: nothing changed" "$(cat "$file")" "$before"
+}
+
+check "no file yet" "$(notes)" "Nothing unfinished at the top of the list."
+notes add "one" "two" >/dev/null; check "adds in the order given" "$(all)" "-one -two"
+notes folder Work >/dev/null; notes folder Ideas --in work >/dev/null; notes add three >/dev/null
+check "folders stay first" "$(all)" "Work{Ideas{}} -three -one -two"
+notes add $'  a\r\n b  \n\n\n\nc ' --in " work / IDEAS/" >/dev/null
+check "tidies the text" "$(jq -r '.[0].notes[0].notes[0].text' "$file")" $'a\n b\n\nc'
+printf 'x\ny' | bin/notes add - >/dev/null; check "reads standard input" "$(jq -r '.[1].text' "$file")" $'x\ny'
+notes add -- "--all" >/dev/null; check "a text with dashes" "$(jq -r '.[1].text' "$file")" "--all"
+check "writes when" "$(jq '.[1].updated | fromdate > now - 60' "$file")" true
+
+put '[{"text":"Work","notes":[{"text":"CI/CD","notes":[]},{"text":"milk","done":false}]},{"text":"buy milk","done":false,"updated":"2020-01-01T00:00:00Z"},{"text":"Купити ХЛІБ (1+1)","done":false},{"text":"old","done":true}]'
+notes done MILK >/dev/null; check "all of the text goes first" "$(all)" "Work{CI/CD{} +milk} -buy milk -Купити ХЛІБ (1+1) +old"
+check "says so when it is ticked" "$(notes done milk)" 'Already ticked: "milk" in Work'
+notes done "хліб (1+" >/dev/null; check "any alphabet, and signs" "$(all)" "Work{CI/CD{} +milk} -buy milk +Купити ХЛІБ (1+1) +old"
+notes reopen old >/dev/null; notes done "buy" >/dev/null
+check "reopens, and dates it" "$(jq -c '[.[1].updated > "2026", .[3].done, .[3].updated > "2026"]' "$file")" "[true,false,true]"
+notes move old --to "work/ci/cd" >/dev/null; check "moves, to a name with a slash" "$(all)" "Work{CI/CD{-old} +milk} +buy milk +Купити ХЛІБ (1+1)"
+notes move old --to / >/dev/null; check "moves to the top" "$(all)" "Work{CI/CD{} +milk} -old +buy milk +Купити ХЛІБ (1+1)"
+notes edit old $'new\nline' >/dev/null; check "edits" "$(notes)" $'Work/ (0 open, 1 done)\n  CI/CD/ (0 open, 0 done)\n[ ] new\n    line'
+check "finds words in the folder too" "$(notes find WORK mil)" "[x] Work: milk"
+notes delete "buy milk" >/dev/null; check "deletes" "$(jq length "$file")" 3
+check "json" "$(notes list --json --all --in work | jq -c '.[] | [.text, .done, .folder, (.updated | type)]')" '["milk",true,"Work","string"]'
+
+put '[{"text":"A","notes":[{"text":"same","done":false},{"text":"B","notes":[{"text":"same","done":false}]}]},{"text":"tea one","done":false},{"text":"tea two","done":false}]'
+refused "several notes" 'fits 2 notes' done tea
+refused "the same note in two folders" 'fits 2 notes' done same
+notes done same --in A >/dev/null; check "the folder's own goes first" "$(all)" "A{+same B{-same}} -tea one -tea two"
+refused "one of several texts is wrong" 'no note with "coffee"' done "tea one" coffee
+refused "no such folder" 'There is: A, A/B' add x --in C
+refused "too long" 'and "яя' add "$(printf 'я%.0s' {1..1001})"
+refused "too long as the panel counts" 'has 1002' add "$(printf '😀%.0s' {1..501})"
+refused "empty" 'is empty' add "  "
+refused "empty text to delete" 'is empty' delete ""
+refused "a long folder name" '1 to 60' folder "$(printf 'x%.0s' {1..61})"
+refused "a wrong option" "doesn't take --to" add x --to A
+refused "a wrong command" 'there is no "ad"' ad x
+refused "nowhere to move to" 'needs --to' move "tea one"
+notes folder a >/dev/null; check "a folder once" "$(jq length "$file")" 3
+
+put "$(jq -nc '[range(499) | {text: "n\(.)"}]')"
+refused "too many" 'more than 500' add x y
+notes add x >/dev/null; check "as many as there can be" "$(jq length "$file")" 500
+for bad in '{' '{}' '[{"text":1}]' '[{"text":"F","notes":[]},{"text":"f","notes":[]}]' '[{"text":"F","notes":null}]'; do
+  put "$bad"; refused "a damaged file: $bad" 'notes.json is' add x
+done
+
+put '[]'; for i in {1..12}; do bin/notes add "n$i" >/dev/null & done; wait
+check "many at once" "$(jq length "$file")" 12
+check "leaves nothing behind" "$(ls "${file%/*}")" notes.json
+
+link() { env HOME="$work/home" PATH=/usr/bin bin/link; }
+mkdir -p "$work/home/.claude"; link; link
+check "links the command" "$(readlink "$work/home/.local/bin/notes")" "$PWD/bin/notes"
+check "links the skill" "$(find "$work/home" -type l -printf '%P\n' | sort | tr '\n' ' ')" ".claude/skills/quick-notes .local/bin/notes "
+check "works through the link" "$("$work/home/.local/bin/notes" find n12)" "[ ] n12"
+rm "$work/home/.local/bin/notes"; echo mine >"$work/home/.local/bin/notes"; link
+check "keeps what was there" "$(cat "$work/home/.local/bin/notes")" mine
+
+(( failed )) || echo "  PASS [command] $checks checks"
+exit $failed

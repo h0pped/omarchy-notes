@@ -30,11 +30,12 @@ Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders i
 ## Install
 
 ```bash
-git clone git@github.com:h0pped/omarchy-notes.git ~/.config/omarchy/plugins/h0pped.notes
-omarchy bar put h0pped.notes --section center
+omarchy plugin add https://github.com/h0pped/omarchy-notes.git --enable
 ```
 
-The folder has to be called `h0pped.notes`, the plugin's id.
+This also sets up the [`notes` command and the skill](#from-the-terminal-and-for-coding-agents) for coding agents.
+
+To update it, run `omarchy plugin update h0pped.notes`, then `omarchy restart shell`, as the shell runs a plugin's old code until it restarts.
 
 To open it with Super+N, add this to `~/.config/hypr/bindings.lua`:
 
@@ -97,6 +98,27 @@ Results appear as you type, best match first and finished notes last. `↑` `↓
 
 Words can be in any order and can be part of a folder's name, so `lab hab` finds "Habit tracker" in "Lab ideas". Capitals and accents don't matter: `cafe` finds "Café".
 
+## From the terminal, and for coding agents
+
+The `notes` command works on the same list, and the panel shows its changes at once:
+
+```bash
+notes                                       # what is unfinished
+notes add "Try the new font" --in Work/Ideas
+notes done "new font"                       # any part that only this note has
+notes --help                                # find, reopen, edit, move, delete, folder
+```
+
+It changes nothing when a folder isn't there, a text fits several notes or a note is too long, and says why.
+
+The `quick-notes` skill teaches Claude Code and other coding agents to use it. Ask for "add this to my notes", "what's on my list?" or "pick up a note and do it", and the agent ticks off what it finishes.
+
+When the plugin loads, it links both to where they are looked for: `~/.local/bin/notes`, and `skills/quick-notes` in `~/.claude` and `~/.agents` if you have those. It never replaces anything there. They update with the plugin. After removing the plugin, remove the links too:
+
+```bash
+rm ~/.local/bin/notes ~/.claude/skills/quick-notes ~/.agents/skills/quick-notes
+```
+
 ## Where notes are kept
 
 In `~/.local/share/quick-notes/notes.json`, outside this repository. The file isn't encrypted, so don't keep passwords in it.
@@ -107,7 +129,7 @@ In `~/.local/share/quick-notes/notes.json`, outside this repository. The file is
 tests/run
 ```
 
-Checks the list logic, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `sway`, `gcc` and `qt6-declarative`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
+Checks the list logic and the `notes` command, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `sway`, `gcc` and `qt6-declarative`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
 
 ## Licence
 

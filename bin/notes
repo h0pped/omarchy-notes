@@ -1,0 +1,199 @@
+#!/bin/bash
+# Quick notes from the terminal, in the same list as the bar panel.
+#
+#   notes [list] [--in FOLDER] [--all] [--json]   what is unfinished; --all adds what is ticked
+#   notes find WORDS                              search every note, ticked ones too
+#   notes add TEXT... [--in FOLDER]               one note for each TEXT
+#   notes done TEXT... [--in FOLDER]              tick off
+#   notes reopen TEXT... [--in FOLDER]            untick
+#   notes edit TEXT NEW [--in FOLDER]             put NEW in place of the note's text
+#   notes move TEXT --to FOLDER [--in FOLDER]     put a note in another folder
+#   notes delete TEXT [--in FOLDER]
+#   notes folder NAME [--in FOLDER]               make a folder
+#
+# TEXT finds a note by all of its text or any part that only it has. As "-" it
+# is read from standard input, and after "--" it can start with a dash.
+# FOLDER is a name or a path such as "Work/Ideas"; "/" is the top of the list.
+# When something doesn't fit, nothing is changed.
+set -uo pipefail
+
+fail() { printf 'notes: %s\n' "$1" >&2; exit "${2:-1}"; }
+
+command=${1:-list}
+(( $# )) && shift
+case $command in
+  list) allowed="in all json" least=0 most=0 ;;
+  find) allowed="" least=1 most=99 ;;
+  add | done | reopen) allowed="in" least=1 most=500 ;;
+  edit) allowed="in" least=2 most=2 ;;
+  move) allowed="in to" least=1 most=1 ;;
+  delete | folder) allowed="in" least=1 most=1 ;;
+  -h | --help | help) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p}' "$0"; exit ;;
+  # "notes --all" is "notes list --all"
+  --*) set -- "$command" "$@"; command=list allowed="in all json" least=0 most=0 ;;
+  *) fail "there is no \"$command\"; see notes --help" 2 ;;
+esac
+
+options='{}' texts=()
+while (( $# )); do
+  case $1 in
+    --) shift; texts+=("$@"); break ;;
+    -) texts+=("$(cat)") ;;
+    --in | --to | --all | --json)
+      name=${1#--}
+      [[ " $allowed " == *" $name "* ]] || fail "$command doesn't take $1" 2
+      value=true
+      if [[ $name == in || $name == to ]]; then
+        (( $# > 1 )) || fail "$1 needs a folder" 2
+        shift; value=$1
+      fi
+      options=$(jq -c --arg n "$name" --arg v "$value" '.[$n] = $v' <<<"$options") ;;
+    -*) fail "there is no option $1; put -- before a text that starts with a dash" 2 ;;
+    *) texts+=("$1") ;;
+  esac
+  shift
+done
+(( ${#texts[@]} >= least && ${#texts[@]} <= most )) || fail "$command got ${#texts[@]} texts; see notes --help" 2
+[[ $command != move || $options == *'"to"'* ]] || fail "move needs --to FOLDER" 2
+
+# The limits and the format are those of Logic.qml, which refuses anything else.
+read -r -d '' program <<'JQ'
+def fail: "notes: \(.)\n" | halt_error(1);
+def isfolder: has("notes");
+def top: {at: [], folder: []};
+def now_: now | todate;
+
+# As JavaScript counts, where an emoji can be two.
+def units: if utf8bytelength <= 60 then length + ([explode[] | select(. > 65535)] | length)
+  else [explode[] | if . > 65535 then 2 else 1 end] | add end;
+def longer($max): utf8bytelength > $max and units > $max;
+
+def clean: gsub("\r\n?|\u2028|\u2029"; "\n") | gsub("[^\\S\n]+(?=\n|$)"; "") | gsub("\n{3,}"; "\n\n")
+  | sub("^\\s+"; "") | sub("\\s+$"; "");
+def shown: gsub("\\s+"; " ") | if length > 70 then .[:70] + "…" else . end | "\"\(.)\"";
+def place: if . == [] then "at the top of the list" else "in \(join(" / "))" end;
+
+# Text as a pattern, to compare in any alphabet whatever the capitals.
+def pattern: gsub("(?<c>[\\\\.^$|?*+()\\[\\]{}])"; "\\\(.c)");
+def holds($text): test($text | pattern; "i");
+def equals($text): test("\\A" + ($text | pattern) + "\\z"; "i");
+
+# What is wrong with a list, or null.
+def wrong: if type != "array" then "a list is missing" else
+  [(.[] | if type != "object" or (.text | type) != "string" then "an entry has no text"
+      elif .text | longer(1000) then "a note is longer than 1000 characters"
+      elif isfolder then
+        (if .text == "" or (.text | longer(60)) then "a folder's name is empty or longer than 60 characters"
+         else .notes | wrong | values end)
+      else empty end),
+   ([.[] | objects | select(isfolder) | .text | strings | ascii_downcase]
+      | select(length != (unique | length)) | "two folders in the same place share a name")][0] end;
+
+# Every entry, with its path in the file and the names of the folders around it.
+def rows($at; $folder): to_entries[] | .key as $i | .value as $e
+  | {at: ($at + [$i]), $folder, entry: $e},
+    ($e | select(isfolder) | .notes | rows($at + [$i, "notes"]; $folder + [$e.text]));
+def rows: rows([]; []);
+def notes: rows | select(.entry | isfolder | not);
+
+def resolve($path; $at; $folder): if $path == "" then {$at, $folder} else
+  to_entries[] | select(.value | isfolder) | .key as $i | .value as $e
+  | ($path | capture("\\A" + ($e.text | pattern) + "\\s*(?:/\\s*(?<rest>.*))?\\z"; "i") | .rest // "") as $rest
+  | $e.notes | resolve($rest; $at + [$i, "notes"]; $folder + [$e.text]) end;
+def folder($path): ($path | sub("^[\\s/]+"; "") | sub("[\\s/]+$"; "")) as $p
+  | [resolve($p; []; [])] as $found
+  | if $found | length == 1 then $found[0]
+    elif $found == [] then
+      "there is no folder \"\($p)\". " + ([rows | select(.entry | isfolder) | .folder + [.entry.text] | join("/")]
+        | if . == [] then "There are none yet." else "There is: " + join(", ") end) | fail
+    else "\"\($p)\" fits more than one folder" | fail end;
+def where($path): if $path == null then top else folder($path) end;
+
+# The note a text means. All of a note's text goes before a part of it, so that
+# "milk" finds "milk" and not "buy milk". Notes that are $done already, when
+# that is asked for, only count when no other fits.
+def pick($text; $done): ($text | clean) as $t | where($o.in) as $w
+  | if $t == "" then "the text is empty" | fail else . end
+  | [notes | select(.folder[:$w.folder | length] == $w.folder)] as $notes
+  | first(([$notes[] | select(.entry.text == $t)], [$notes[] | select(.entry.text | equals($t))],
+      [$notes[] | select(.entry.text | holds($t))]) | select(. != [])) // []
+  | if . == [] then "there is no note with \($t | shown)" + (if $o.in then " \($w.folder | place)" else "" end) | fail else . end
+  | . as $all | map(select($done == null or (.entry.done == true) != $done))
+  | if . == [] then $all[0] + {already: true} else
+      (map(select($o.in != null and .folder == $w.folder)) | select(. != [])) // .
+      | if unique_by([.folder, .entry.text]) | length > 1 then
+          "\($t | shown) fits \(length) notes. Give more of the text, or the folder with --in:"
+          + (.[:10] | map("\n  \(.entry.text | shown) \(.folder | place)") | add) | fail
+        else .[0] end
+    end;
+
+# New entries go first, but notes below the folders kept at the top.
+def put($entry): if $entry | isfolder then [$entry] + . else
+  ((map(isfolder | not) | index(true)) // length) as $i | .[:$i] + [$entry] + .[$i:] end;
+def putin($at; $entry): setpath($at; getpath($at) | put($entry));
+
+def text: clean | if . == "" then "the text is empty" | fail
+  elif longer(1000) then "a note can have 1000 characters, and \(shown) has \(units)" | fail else . end;
+
+def tick($done): reduce $ARGS.positional[] as $t ({entries: ., say: []};
+  (.entries | pick($t; $done)) as $n | ($n | "\(.entry.text | shown) \(.folder | place)") as $what
+  | if $n.already then .say += [(if $done then "Already ticked: " else "Already open: " end) + $what]
+    else .entries |= setpath($n.at; getpath($n.at) + {$done, updated: now_})
+      | .say += [(if $done then "Ticked " else "Reopened " end) + $what] end);
+
+def tally: [notes | .entry.done == true] | "\(map(select(not)) | length) open, \(map(select(.)) | length) done";
+def tree($indent): .[] | if isfolder then "\($indent)\(.text)/ (\(.notes | tally))", (.notes | tree($indent + "  "))
+  else select($o.all or .done != true)
+    | "\($indent)[\(if .done == true then "x" else " " end)] " + (.text | gsub("\n"; "\n\($indent)    ")) end;
+
+($raw | if test("\\A\\s*\\z") then [] else (try fromjson catch ("\($file) isn't JSON" | fail)) end)
+| wrong as $wrong | if $wrong then "\($file) isn't as the panel needs it: \($wrong)" | fail else . end
+| $ARGS.positional as $texts
+| if $command == "list" then where($o.in) as $w | getpath($w.at)
+    | if $o.json then {say: [[rows($w.at; $w.folder) | select(.entry | isfolder | not) | select($o.all or .entry.done != true)
+        | {text: .entry.text, done: (.entry.done == true), updated: .entry.updated, folder: (.folder | join(" / "))}] | tojson]}
+      else {say: ([tree("")] | if . == [] then ["Nothing \(if $o.all then "" else "unfinished " end)\($w.folder | place)."] else . end)} end
+  elif $command == "find" then ($texts | join(" ") | [splits("\\s+") | select(. != "")]) as $words
+    | {say: ([notes | (.folder | join(" / ")) as $f | select(.entry.text as $t | all($words[]; . as $word | "\($f)\n\($t)" | holds($word)))
+        | "[\(if .entry.done == true then "x" else " " end)] \(if $f == "" then "" else $f + ": " end)" + (.entry.text | gsub("\n"; "\n    "))]
+        | if . == [] then ["Nothing found."] else . end)}
+  elif $command == "add" then where($o.in) as $w | ($texts | map(text)) as $texts
+    | {entries: (reduce ($texts | reverse[]) as $t (.; putin($w.at; {text: $t, done: false, updated: now_}))),
+       say: ($texts | map("Added \(shown) \($w.folder | place)"))}
+  elif $command == "done" then tick(true)
+  elif $command == "reopen" then tick(false)
+  elif $command == "edit" then pick($texts[0]; null) as $n | ($texts[1] | text) as $new
+    | {entries: setpath($n.at; getpath($n.at) + {text: $new, updated: now_}),
+       say: ["Changed \($n.entry.text | shown) to \($new | shown) \($n.folder | place)"]}
+  elif $command == "move" then pick($texts[0]; null) as $n | folder($o.to) as $w
+    | if $n.folder == $w.folder then {say: ["Already \($w.folder | place): \($n.entry.text | shown)"]} else
+        # By name, as taking the note out can shift the folder's place.
+        {entries: (delpaths([$n.at]) | putin(folder($o.to).at; $n.entry)), say: ["Moved \($n.entry.text | shown) from \($n.folder | place | sub("^(in|at) "; "")) to \($w.folder | place | sub("^(in|at) "; ""))"]} end
+  elif $command == "delete" then pick($texts[0]; null) as $n
+    | {entries: delpaths([$n.at]), say: ["Deleted this note \($n.folder | place):", $n.entry.text]}
+  else ($texts[0] | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "")) as $name | where($o.in) as $w
+    | if $name == "" or ($name | longer(60)) then "a folder's name can have 1 to 60 characters" | fail
+      elif $name | contains("/") then "a name can't have a slash here; give the folder it goes in with --in" | fail
+      elif any(getpath($w.at)[]; isfolder and (.text | equals($name))) then {say: ["There is already a folder \"\($name)\" \($w.folder | place)"]}
+      else {entries: putin($w.at; {text: $name, notes: []}), say: ["Made the folder \"\($name)\" \($w.folder | place)"]} end
+  end
+| if .entries and ([.entries | rows] | length) > 500 then "that would be more than 500 notes and folders, which is the most there can be" | fail else . end
+JQ
+
+file=$(readlink -m "${XDG_DATA_HOME:-$HOME/.local/share}/quick-notes/notes.json")
+folder=${file%/*}
+mkdir -p "$folder" || exit 1
+# One at a time, so that two sessions can't undo each other's changes.
+exec 9<"$folder" && flock -w 10 9 || fail "another program is busy with the notes"
+[[ -e $file ]] && source=$file || source=/dev/null
+[[ -r $source ]] || fail "can't read $file"
+result=$(jq -n --rawfile raw "$source" --arg file "$file" --arg command "$command" --argjson o "$options" \
+  "$program" --args -- "${texts[@]}") || exit 1
+
+# Written beside it and then swapped in, so that the file is never half there.
+if jq -e 'has("entries")' <<<"$result" >/dev/null; then
+  new=$(mktemp "$folder/notes.XXXXXX") || exit 1
+  trap 'rm -f "$new"' EXIT
+  jq .entries <<<"$result" >"$new" && mv "$new" "$file" || fail "couldn't write $file; nothing was changed"
+fi
+jq -r '.say[]' <<<"$result"

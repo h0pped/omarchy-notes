@@ -1,0 +1,15 @@
+#!/bin/bash
+# Puts the "notes" command in ~/.local/bin and its skill where coding agents
+# look for them, as links into this plugin. Run by the widget when it loads,
+# since "omarchy plugin add" can't run anything. Whatever has the place keeps it.
+plugin=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+
+link() { # what, where
+  [[ -e $2 || -L $2 ]] || { mkdir -p "$(dirname "$2")" && ln -sT "$1" "$2"; } 2>/dev/null
+}
+
+type -P notes >/dev/null || link "$plugin/bin/notes" "$HOME/.local/bin/notes"
+for agents in "$HOME/.claude" "$HOME/.agents"; do
+  [[ ! -d $agents ]] || link "$plugin/skills/quick-notes" "$agents/skills/quick-notes"
+done
+exit 0

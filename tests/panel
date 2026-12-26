@@ -26,6 +26,10 @@ case $suite in
   *) cat "$here/notes.json" ;;
 esac >"$work/data/quick-notes/notes.json"
 
+# A home folder of its own, as the plugin puts links there.
+mkdir -p "$work/home/.local/bin" "$work/home/.claude" "$work/home/.agents"
+for dir in .config .cache .local/state; do [[ ! -e $HOME/$dir ]] || ln -s "$HOME/$dir" "$work/home/$dir"; done
+
 # Stand-ins, so that nothing really opens.
 mkdir "$work/bin"
 printf '#!/bin/bash\nprintf "%%s" "$*" >"%s/opened"\n' "$work" | tee "$work/bin/xdg-open" >"$work/bin/omarchy-agent-prompt"
@@ -35,7 +39,7 @@ export PATH=$work/bin:$PATH
 cat >"$work/sway" <<C
 xwayland disable
 output HEADLESS-1 resolution 1536x960
-exec sh -c 'XDG_DATA_HOME=$work/data timeout 25 quickshell -p $work/shell --no-color >$work/log 2>&1; timeout 2 wl-paste -n >$work/clipboard 2>/dev/null; swaymsg exit'
+exec sh -c 'HOME=$work/home XDG_DATA_HOME=$work/data timeout 25 quickshell -p $work/shell --no-color >$work/log 2>&1; timeout 2 wl-paste -n >$work/clipboard 2>/dev/null; swaymsg exit'
 C
 env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 timeout 35 sway -c "$work/sway" >"$work/sway.log" 2>&1
@@ -59,6 +63,11 @@ esac
   if [[ -n ${want:-} ]]; then
     got=$(<"$work/clipboard")
     [[ $got == "$want" ]] && echo "PASS clipboard holds it" || echo "FAIL clipboard holds \"${got:0:40}\" (${#got} characters), expected \"${want:0:40}\" (${#want})"
+  fi
+  if [[ $suite == dates ]]; then
+    for link in .claude/skills/quick-notes/SKILL.md .agents/skills/quick-notes/SKILL.md; do
+      [[ -s $work/home/$link ]] && echo "PASS it linked $link" || echo "FAIL no $link"
+    done
   fi
   if [[ -n ${opened:-} ]]; then
     got=$(cat "$work/opened" 2>/dev/null)

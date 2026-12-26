@@ -490,6 +490,10 @@ Panel {
     view.forceActiveFocus()
   }
 
+  // Installing a plugin only copies it, so the "notes" command and its skill for
+  // coding agents are put in place from here. It does nothing once they are.
+  Component.onCompleted: Quickshell.execDetached([decodeURIComponent(String(Qt.resolvedUrl("bin/link")).replace(/^file:\/\//, ""))])
+
   Logic { id: logic }
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
