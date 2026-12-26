@@ -70,11 +70,11 @@ TestCase {
   }
 
   function test_prompts_with_a_note_or_a_folder() {
-    verify(logic.prompt(note("a\nb"), "/f").indexOf(":\n\na\nb\n\nIf you need") > 0)
-    var text = logic.prompt(folder("Lab", [note("a\nb"), note("no", true), note("c")]), "/f")
+    verify(logic.prompt([note("a\nb")], "/f").indexOf(":\n\na\nb\n\nIf you need") > 0)
+    var text = logic.prompt([folder("Lab", [note("a\nb"), note("no", true), note("c")])], "/f")
     verify(text.indexOf('"Lab" folder of my quick notes that I want you to implement:\n\n- a\n  b\n- c\n\nIf') > 0, text)
     var big = folder("Big", []); for (var i = 0; i < 100; i++) big.notes.push(note("x".repeat(900)))
-    text = logic.prompt(big, "/f")
+    text = logic.prompt([big], "/f")
     verify(text.length < 500 && text.indexOf("There are 100") > 0 && text.indexOf("read them from /f.") > 0, text)
   }
 
@@ -91,9 +91,28 @@ TestCase {
     compare(logic.latinKey("", 26), "")
   }
 
+  function test_prompts_with_a_selection() {
+    var text = logic.prompt([folder("Lab", [note("a"), note("no", true)]), folder("Empty"), note("b\n\nc", true)], "/f")
+    verify(text.indexOf("some notes from my quick notes that I want you to implement:\n\n- Lab\n  - a\n- b\n\n  c\n\nIf") > 0, text)
+    compare(logic.prompt([folder("Empty")], "/f"), "")
+    compare(logic.prompt([folder("Empty"), folder("Done", [note("x", true)])], "/f"), "")
+    var many = []; for (var i = 0; i < 30; i++) many.push(note(i + " " + "x".repeat(900)))
+    text = logic.prompt(many, "/f")
+    verify(text.length < 3000 && text.indexOf("read them from /f.") > 0 && text.indexOf("\n- 29 xxx") > 0, text)
+  }
+
   function test_copies() {
-    compare(logic.copyText(note("a & b")), "a & b")
-    compare(logic.copyText(folder("Work", [note("b"), note("c")])), "b\nc")
+    compare(logic.copyText([note("a & b")]), "a & b")
+    compare(logic.copyText([folder("Work", [note("b"), note("c", true)])]), "- b\n- c")
+    compare(logic.copyText([note("a\nb"), folder("Work", [note("c\nd")]), folder("Empty")]), "- a\n  b\n- Work\n  - c\n    d\n- Empty")
+  }
+
+  function test_ticks_and_moves_several() {
+    var list = [folder("Work", [note("z")]), note("a", true), note("b"), note("c")]
+    same(logic.toggle(list, 0, 2), [list[0], note("a", true), note("b", true), note("c")])
+    same(logic.toggle([note("a", true), note("b", true)], 0, 1), [note("a"), note("b")])
+    same(logic.transferAll(list, ["a", "b"], "", "Work"), [folder("Work", [note("a", true), note("b"), note("z")]), note("c")])
+    verify(logic.transferAll(list, ["a", "gone"], "", "Work") === null)
   }
 
   readonly property var index: logic.searchIndex([

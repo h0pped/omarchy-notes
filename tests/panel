@@ -42,10 +42,12 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
 
 case $suite in
   copy | layout) want="Try the new terminal font" ;;
-  copyterminal) want=$'Coffee beans\nOat milk' ;;
-  copybig) want=$(jq -r '.[0].notes[].text' "$work/data/quick-notes/notes.json") ;;
+  copyterminal) want=$'- Coffee beans\n- Oat milk' ;;
+  copyselect) want=$'- Groceries\n  - Coffee beans\n  - Oat milk\n- Try the new terminal font' ;;
+  copybig) want=$(jq -r '.[0].notes[] | "- " + .text' "$work/data/quick-notes/notes.json") ;;
   link | linkclick) opened="https://example.org/a?b=1&c=2" ;;
   claude) opened=$'Here\'s a note from my quick notes that I want you to implement:\n\nTry the new terminal font\n\nIf' ;;
+  claudeselect) opened=$'Here are some notes from my quick notes that I want you to implement:\n\n- Water the plants\n- Set up the SSH key\n\nIf' ;;
   claudefolder) opened=$'Here are the notes from the "Lab ideas" folder of my quick notes that I want you to implement:\n\n- Habit tracker in the bar\n- Clipboard history with search\n- Pomodoro timer that dims the screen\n\nIf' ;;
   copysearch) want="Habit tracker in the bar" ;;
 esac

@@ -51,7 +51,7 @@
   "hint.cancel": "Esc cancel",
   "hint.choose": "↑↓ choose",
   "hint.claude": "C Claude",
-  "hint.clear": "D clear finished",
+  "hint.clear": "D clear done",
   "hint.close": "Esc close",
   "hint.copy": "Super+C copy",
   "hint.create": "Enter create",
@@ -80,5 +80,16 @@
     "one": "Deleted %1 finished note",
     "other": "Deleted %1 finished notes"
   },
-  "error.nothingOpen": "This folder has no unfinished notes."
+  "error.nothingOpen": "There are no unfinished notes in there.",
+  "hint.select": "Shift+↑↓ select",
+  "hint.copyList": "Super+C copy as a list",
+  "hint.deselect": "Esc deselect",
+  "count.selected": {
+    "one": "%1 selected",
+    "other": "%1 selected"
+  },
+  "confirm.selection": {
+    "one": "There is %1 note in the selected folders. Delete again to remove everything selected.",
+    "other": "There are %1 notes in the selected folders. Delete again to remove everything selected."
+  }
 }

@@ -150,8 +150,29 @@ ShellRoot {
     claudefolder: [
       function() { w.focusList(); w.cursor = 0; type("c"); check("C on a folder closes the panel", w.opened, false) }
     ],
+    select: [
+      function() { before = JSON.stringify(w.all); w.focusList(); w.cursor = 2; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Down, Qt.ShiftModifier) },
+      function() {
+        check("Shift+down selects", rows().map(function(r) { return r.current }), [false, false, true, true, true, false]); check("the hints fit", hintLines() <= 2, true)
+        check("all look selected alike", [Qt.colorEqual(rows()[4].fill, rows()[3].currentFill), Qt.colorEqual(rows()[5].fill, rows()[5].currentFill)], [true, false])
+        key(Qt.Key_Up, Qt.ShiftModifier); check("Shift+up takes one back", [w.firstSelected, w.lastSelected], [2, 3])
+        for (var i = 0; i < 9; i++) key(Qt.Key_Up, Qt.ShiftModifier); check("it goes up past its start, and stops at the top", [w.firstSelected, w.lastSelected, w.typing], [0, 2, false])
+        key(Qt.Key_Down); check("an arrow alone ends it", [w.selecting, w.cursor], [false, 1])
+        key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Escape); check("so does Esc, and only it", [w.selecting, w.opened], [false, true])
+        w.pointer = { x: 0, y: 0 }; w.cursor = 2; key(Qt.Key_Down, Qt.ShiftModifier); w.pointAt(5, 9, 9); check("the pointer leaves it alone", [w.firstSelected, w.lastSelected], [2, 3])
+        key(Qt.Key_Space); check("Space ticks them all", [w.notes[2].done, w.notes[3].done, w.notes[4].done], [true, true, false]); type("u")
+        w.cursor = 2; key(Qt.Key_Down, Qt.ShiftModifier); type("m"); w.cursor = 1; type("m")
+        check("M moves them all, in order", w.all[1].notes.map(function(n) { return n.text.slice(0, 7) }), ["Try the", "Weekend", "Coffee ", "Oat mil"]); type("u")
+        w.cursor = 1; key(Qt.Key_Down, Qt.ShiftModifier); type("x"); check("X asks about a folder in it", names().length, 6); type("x"); check("X deletes them all", [names()[0], names()[1].slice(0, 7), names().length, w.cursor], ["Lab ideas", "Weekend", 4, 1])
+        type("u"); check("each was one change", JSON.stringify(w.all) === before, true)
+      }
+    ],
+    copyselect: [ function() { w.focusList(); w.cursor = 1; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_C, Qt.ControlModifier) }, function() { check("it stays selected", w.selecting, true) } ],
+    claudeselect: [ function() { w.focusList(); w.cursor = 5; key(Qt.Key_Up, Qt.ShiftModifier); type("c"); check("C closes the panel", w.opened, false) } ],
     // The most hints there can be, in every place.
     hints: [
+      function() { w.focusList(); w.cursor = 2 }, function() { check("fits before any change", hintLines() <= 2, true); type("d") },
+      function() { check("fits with only undo", hintLines() <= 2, true); type("u") },
       function() { outside([{ text: "Lab", notes: [{ text: "x ".repeat(300) + "https://a.org", done: false }, { text: "short", done: false }, { text: "b", done: true }] }].concat(w.all)) },
       function() { w.focusList(); w.cursor = 1; w.reorder(1); check("fits typing", hintLines() <= 2, true) },
       function() { w.cursor = 0; check("fits a folder", hintLines() <= 2, true) }, function() { w.cursor = 3; check("fits a note", hintLines() <= 2, true) },
@@ -200,7 +221,9 @@ ShellRoot {
         outside([{ text: "Rust book club", notes: [{ text: "Read before Friday:\nhttps://doc.rust-lang.org/book\n\nThen try:\n  - ownership\n  - borrowing", done: false }, { text: "Pick a day", done: true }] }].concat(w.all))
       },
       function() { w.cursor = 0; key(Qt.Key_Right) }, function() { shot("link") },
-      function() { type("e"); key(Qt.Key_Return, Qt.ShiftModifier); type("  - lifetimes") }, function() { shot("edit") }
+      function() { type("e"); key(Qt.Key_Return, Qt.ShiftModifier); type("  - lifetimes") }, function() { shot("edit") },
+      function() { key(Qt.Key_Escape); key(Qt.Key_Left); w.cursor = 1; key(Qt.Key_Right) },
+      function() { w.cursor = 0; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Down, Qt.ShiftModifier) }, function() { shot("select") }
     ]
   })
 
@@ -237,10 +260,13 @@ ShellRoot {
   }
 
   Timer {
-    interval: 300; repeat: true; running: true
+    // Not a repeating one: a key press lets other events in, so that could start
+    // the next step in the middle of this one.
+    id: next; interval: 300; running: true
     onTriggered: {
       if (shell.step === shell.steps.length) { console.log("PASS finished"); Qt.quit(); return }
       try { shell.steps[shell.step++]() } catch (e) { console.log("FAIL " + e + " " + e.stack); Qt.quit() }
+      next.restart()
     }
   }
 }

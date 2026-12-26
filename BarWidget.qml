@@ -32,6 +32,11 @@ Panel {
 
   // The row the keyboard is on; -1 is the input line.
   property int cursor: -1
+  // The row a selection was started from, which goes on to the cursor; else -1.
+  property int anchor: -1
+  readonly property bool selecting: anchor >= 0
+  readonly property int firstSelected: selecting ? Math.min(anchor, cursor) : cursor
+  readonly property int lastSelected: selecting ? Math.max(anchor, cursor) : cursor
   property int editIndex: -1
   property string editOriginal: ""
   // What is being written in place of a note, kept as the note moves in the list.
@@ -42,7 +47,7 @@ Panel {
   property string saved: ""
   // True while the input line takes a new folder's name.
   property bool naming: false
-  // The note picked up to go to another folder: { text, from }.
+  // The notes picked up to go to another folder: { texts, from }.
   property var moving: null
   // The folder that was asked about, deleted when asked for again.
   property string confirming: ""
@@ -87,13 +92,14 @@ Panel {
     if (store.text !== saved) history = []
     if (folder !== "" && !logic.hasFolder(all, folder)) folder = ""
   }
-  onFolderChanged: { expanded = false; firstPage() }
+  onFolderChanged: { anchor = -1; expanded = false; firstPage() }
   onCursorChanged: {
     reach(cursor)
     expanded = false
     if (confirming !== "") { confirming = ""; problem = "" }
   }
   onNotesChanged: {
+    anchor = -1
     if (cursor >= notes.length) cursor = notes.length - 1
     if (editIndex >= 0 && (!notes[editIndex] || notes[editIndex].text !== editOriginal)) followEdit()
     if (opened && notes.length === 0) focusInput()
@@ -242,38 +248,49 @@ Panel {
     view.show(index)
   }
 
-  // Opens a folder, ticks a note.
+  // Opens a folder, ticks a note or what is selected.
   function activate(index) {
-    if (logic.isFolder(notes[index])) enterFolder(index)
+    if (!selecting && logic.isFolder(notes[index])) enterFolder(index)
     else toggleDone(index)
   }
 
-  // The first call picks a note up; the next puts it in the folder the cursor
-  // is on, or else in the open one. It stays where it was until then.
+  // What an action on a row is for: the selection when the row is in it.
+  function targets(index) {
+    if (selecting && index >= firstSelected && index <= lastSelected) return notes.slice(firstSelected, lastSelected + 1)
+    return notes[index] ? [notes[index]] : []
+  }
+
+  // The first call picks up notes; the next puts them in the folder the cursor
+  // is on, or else in the open one. They stay where they were until then.
   function moveNote() {
     var entry = notes[cursor]
     if (!moving) {
-      if (!entry || logic.isFolder(entry)) return
+      var texts = targets(cursor).filter(function(n) { return !logic.isFolder(n) }).map(function(n) { return n.text })
+      if (texts.length === 0) return
       if (!all.some(logic.isFolder)) { problem = strings.t("error.noFolders"); return }
       problem = ""
-      moving = { text: entry.text, from: folder }
+      moving = { texts: texts, from: folder }
+      anchor = -1
       return
     }
     var to = logic.isFolder(entry) ? entry.text : folder
-    var note = moving
+    var picked = moving
     moving = null
-    if (to === note.from) return
-    var next = logic.transfer(all, note.text, note.from, to)
+    if (to === picked.from) return
+    var next = logic.transferAll(all, picked.texts, picked.from, to)
     if (next) saveAll(next)
     else problem = strings.t("error.moved")
   }
 
   function toggleDone(index) {
-    if (notes[index] && !logic.isFolder(notes[index])) save(logic.toggle(notes, index))
+    var inside = targets(index).length > 1
+    var from = inside ? firstSelected : index, to = inside ? lastSelected : index
+    if (targets(index).some(function(n) { return !logic.isFolder(n) })) save(logic.toggle(notes, from, to))
   }
 
   function startEdit(index, more) {
     if (!notes[index]) return
+    anchor = -1
     cursor = index
     editOriginal = notes[index].text
     editDraft = editOriginal + (more || "")
@@ -295,8 +312,8 @@ Panel {
   }
 
   // Says so once it is done. The text goes in through stdin, as a big folder is too long for an argument.
-  function copy(entry) {
-    var text = entry ? logic.copyText(entry) : ""
+  function copy(entries) {
+    var text = entries.length > 0 ? logic.copyText(entries) : ""
     if (text === "" || copier.running) return
     problem = ""
     copier.text = text
@@ -347,27 +364,33 @@ Panel {
     if (found.length > 0) openLink(found[0].url)
   }
 
-  // Opens the default coding agent in a new window with the note, or a folder's
-  // unfinished notes, as its prompt.
+  // Opens the default coding agent in a new window with the note, a folder's
+  // unfinished notes or the selection as its prompt.
   // Passed as an argument, never through a shell, so a note can't run anything.
   function sendToClaude(index) {
-    var entry = notes[index]
-    if (!entry) return
-    if (logic.isFolder(entry) && logic.openNotes(entry).length === 0) { problem = strings.t("error.nothingOpen"); return }
-    Quickshell.execDetached(["omarchy-agent-prompt", logic.prompt(entry, filePath)])
+    var entries = targets(index)
+    if (entries.length === 0) return
+    var prompt = logic.prompt(entries, filePath)
+    if (prompt === "") { problem = strings.t("error.nothingOpen"); return }
+    Quickshell.execDetached(["omarchy-agent-prompt", prompt])
     close()
   }
 
+  // Asks first when that takes notes along in a folder.
   function deleteAt(index) {
-    var entry = notes[index]
-    if (logic.isFolder(entry) && entry.notes.length > 0 && confirming !== entry.text) {
-      cursor = index
-      confirming = entry.text
-      problem = strings.tn("confirm.folder", entry.notes.length).arg(Commons.I18n.formatNumber(entry.notes.length))
+    var gone = targets(index)
+    if (gone.length === 0) return
+    var inside = logic.count(gone) - gone.length, key = gone.map(function(n) { return n.text }).join("\n")
+    if (inside > 0 && confirming !== key) {
+      if (!selecting) cursor = index
+      confirming = key
+      problem = strings.tn(gone.length > 1 ? "confirm.selection" : "confirm.folder", inside).arg(Commons.I18n.formatNumber(inside))
       return
     }
     confirming = ""
-    if (entry) save(notes.filter(function(n, i) { return i !== index }))
+    var first = gone.length > 1 ? firstSelected : index
+    if (save(notes.filter(function(n, i) { return i < first || i >= first + gone.length })))
+      cursor = Math.min(first, notes.length - 1)
   }
 
   function clearDone() {
@@ -392,6 +415,7 @@ Panel {
   }
 
   function reorder(step) {
+    anchor = -1
     var to = cursor + step
     if (cursor < 0 || to < 0 || to >= notes.length) return
     if (save(logic.move(notes, cursor, to))) cursor = to
@@ -402,12 +426,20 @@ Panel {
   function pointAt(index, x, y) {
     var moved = pointer !== null && (Math.abs(pointer.x - x) >= 1 || Math.abs(pointer.y - y) >= 1)
     if (pointer === null || moved) pointer = { x: x, y: y }
-    if (!moved || editIndex >= 0) return
+    if (!moved || editIndex >= 0 || selecting) return
     if (finding) hit = index
     else cursor = index
   }
 
+  // Selects from the row the cursor was on to the one it goes to.
+  function select(step) {
+    if (cursor < 0 || moving) return
+    if (!selecting) anchor = cursor
+    cursor = Math.max(0, Math.min(notes.length - 1, cursor + step))
+  }
+
   function moveCursor(step) {
+    anchor = -1
     // A note taller than the list scrolls before the cursor moves on.
     if (expanded && view && view.scrollRow(cursor, step)) return
     var next = Math.min(notes.length - 1, cursor + step)
@@ -416,6 +448,7 @@ Panel {
   }
 
   function focusInput() {
+    anchor = -1
     cursor = -1
     if (view) view.input.forceActiveFocus()
   }
@@ -549,11 +582,12 @@ Panel {
         if (root.naming) return ["create", "cancel"]
         if (root.moving) return ["moving", "cancel"]
         if (root.typing) return ["add", "addLonger", "search", "list"].concat(top ? ["ctrlFolder"] : ["back"], ["close"])
-        if (logic.isFolder(selected)) return ["open", "claude", "copy", "rename", "delete"].concat(undoing(), ["order", "folder", "search"])
+        if (root.selecting) return ["copyList", "claude", "done", "move", "delete", "deselect"]
+        if (logic.isFolder(selected)) return ["open", "claude", "copy", "rename", "delete"].concat(undoing(), ["select", "order", "folder", "search"])
         var linked = !!selected && logic.links(selected.text).length > 0
         return (top ? [] : ["back"]).concat(hasMore ? ["read"] : [], linked ? ["link"] : [],
-          ["done", "claude", "copy", "edit", "move", "delete"], undoing(), root.doneNotes > 0 ? ["clear"] : [],
-          hasMore || linked ? [] : ["order"], top && !(hasMore && linked) ? ["folder"] : [])
+          ["done", "claude", "copy", "edit", "move", "delete"], hasMore || linked ? [] : ["select"], undoing(), root.doneNotes > 0 ? ["clear"] : [],
+          hasMore || linked || root.history.length > 0 || root.doneNotes > 0 ? [] : ["order"], top && !(hasMore && linked) ? ["folder"] : [])
       }
       function undoing() { return root.history.length > 0 ? ["undo"] : [] }
 
@@ -566,7 +600,8 @@ Panel {
       reorderable: true
 
       onMoveRequested: function(dx, dy) {
-        if (dy !== 0) root.moveCursor(dy)
+        if (dy !== 0 && keys.shiftHeld) root.select(dy)
+        else if (dy !== 0) root.moveCursor(dy)
         else if (dx > 0) {
           if (logic.isFolder(root.notes[root.cursor])) root.enterFolder(root.cursor)
           else root.expanded = keys.canExpand(root.cursor)
@@ -578,11 +613,12 @@ Panel {
       onDeleteRequested: root.deleteAt(root.cursor)
       onCloseRequested: {
         if (root.moving) root.moving = null
+        else if (root.selecting) root.anchor = -1
         else root.close()
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t, modifiers) {
-        if (root.isCopy(t, modifiers)) root.copy(root.notes[root.cursor])
+        if (root.isCopy(t, modifiers)) root.copy(root.targets(root.cursor))
         if (modifiers & Qt.ControlModifier) return
         var key = t.toLowerCase()
         if (key === "e") root.startEdit(root.cursor)
@@ -641,6 +677,7 @@ Panel {
           Text {
             id: counter
             readonly property int open: logic.openCount(root.notes)
+            readonly property int selected: root.lastSelected - root.firstSelected + 1
             textFormat: Text.PlainText
             visible: root.searching ? root.finding : title.action === "" && root.notes.length > 0
             anchors.left: title.right
@@ -648,7 +685,8 @@ Panel {
             anchors.baseline: title.baseline
             text: root.searching
               ? strings.tn("count.found", root.results.total).arg(Commons.I18n.formatNumber(root.results.total))
-              : strings.tn("count.open", open).arg(Commons.I18n.formatNumber(open))
+              : (root.selecting ? strings.tn("count.selected", selected).arg(Commons.I18n.formatNumber(selected))
+              : strings.tn("count.open", open).arg(Commons.I18n.formatNumber(open)))
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -717,7 +755,7 @@ Panel {
               if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.goTo(root.hit)
               else if (event.key === Qt.Key_Escape || (event.key === Qt.Key_Backspace && text === "")) root.endSearch()
               else if (root.isCtrl(event, Qt.Key_C, "c") && selectedText === "")
-                root.copy(root.results.hits[root.hit] ? root.results.hits[root.hit].entry : null)
+                root.copy(root.results.hits[root.hit] ? [root.results.hits[root.hit].entry] : [])
               else if (event.key === Qt.Key_Down) root.moveHit(1)
               else if (event.key === Qt.Key_Up) root.moveHit(-1)
               else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return
@@ -814,8 +852,9 @@ Panel {
                 note: root.notes[index] || ({ text: "", done: false })
                 folder: logic.isFolder(note)
                 openNotes: folder ? logic.openCount(note.notes) : 0
-                picked: !!root.moving && !folder && root.moving.from === root.folder && root.moving.text === note.text
+                picked: !!root.moving && !folder && root.moving.from === root.folder && root.moving.texts.indexOf(note.text) >= 0
                 hasCursor: root.cursor === index
+                current: root.selecting && index >= root.firstSelected && index <= root.lastSelected
                 editing: root.editIndex === index
                 draft: root.editDraft
                 maxLength: folder ? logic.maxName : logic.maxLength
@@ -830,9 +869,9 @@ Panel {
                 deleteTip: strings.t("delete")
                 onHasCursorChanged: if (hasCursor) flick.reveal(this)
                 onHeightChanged: if (expanded) flick.reveal(this)
-                onExpandRequested: { root.cursor = index; root.expanded = !root.expanded }
+                onExpandRequested: { root.anchor = -1; root.cursor = index; root.expanded = !root.expanded }
                 onPointed: function(x, y) { root.pointAt(index, x, y) }
-                onToggled: { root.cursor = index; root.activate(index) }
+                onToggled: { root.anchor = -1; root.cursor = index; root.activate(index) }
                 onLinkClicked: function(url) { root.openLink(url) }
                 onSendRequested: root.sendToClaude(index)
                 onEditRequested: root.startEdit(index)

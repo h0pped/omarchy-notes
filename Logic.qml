@@ -88,26 +88,49 @@ QtObject {
 
   function openNotes(folder) { return folder.notes.filter(function(n) { return !n.done }) }
 
-  // What "Send to Claude" starts the new session with: a note, or what is
-  // unfinished in a folder. A program can only be given so much text, so a
-  // very big folder is named, with the file it is in.
-  function prompt(entry, path) {
-    var start = "Here's a note from my quick notes that I want you to implement:\n\n" + entry.text
-    if (isFolder(entry)) {
-      var list = openNotes(entry).map(function(n) { return "- " + n.text.replace(/\n/g, "\n  ") }).join("\n")
-      var name = 'the "' + entry.text + '" folder of my quick notes'
+  // Entries as a bullet list, a folder's notes below its name. For Claude a
+  // folder gives only what is unfinished, and nothing when that is nothing.
+  function bullets(entries, unfinished) {
+    return entries.map(function(n) {
+      var line = "- " + n.text.replace(/\n(?=[^\n])/g, "\n  ")
+      if (!isFolder(n)) return line
+      var inside = unfinished ? openNotes(n) : n.notes
+      if (inside.length === 0) return unfinished ? "" : line
+      return line + "\n" + bullets(inside).replace(/^(?=[^\n])/gm, "  ")
+    }).filter(function(line) { return line !== "" }).join("\n")
+  }
+
+  // What "Send to Claude" starts the new session with: a note, what is
+  // unfinished in a folder, or everything selected. "" when that is nothing. A
+  // program can only be given so much text, so past that it says where to look.
+  function prompt(entries, path) {
+    var first = entries[0], start = "", list = ""
+    if (entries.length === 1 && isFolder(first)) {
+      var name = 'the "' + first.text + '" folder of my quick notes'
+      list = bullets(openNotes(first))
       start = list.length <= maxPrompt
         ? "Here are the notes from " + name + " that I want you to implement:\n\n" + list
-        : "I want you to implement the unfinished notes from " + name + ". There are " + openNotes(entry).length
+        : "I want you to implement the unfinished notes from " + name + ". There are " + openNotes(first).length
           + ", too many to put here, so read them from " + path + "."
+    } else if (entries.length === 1) {
+      list = first.text
+      start = "Here's a note from my quick notes that I want you to implement:\n\n" + list
+    } else {
+      list = bullets(entries, true)
+      start = "Here are some notes from my quick notes that I want you to implement"
+        + (list.length <= maxPrompt ? ":\n\n" + list
+          : ". They are too long to put here, so read them from " + path + ". They start like this:\n\n"
+            + entries.map(function(n) { return "- " + n.text.replace(/\s+/g, " ").slice(0, 60) + (isFolder(n) ? " (a folder: its unfinished notes)" : "") }).join("\n"))
     }
+    if (list === "") return ""
     return start + "\n\nIf you need more context, interview me first with 3-5 short questions. If it's already clear, just start."
   }
 
-  // What copying puts on the clipboard: a note's text, or a folder's notes with
-  // one on each line.
-  function copyText(entry) {
-    return isFolder(entry) ? entry.notes.map(function(n) { return n.text }).join("\n") : entry.text
+  // What copying puts on the clipboard: a note's text, or a bullet list of a
+  // folder's notes or of everything selected.
+  function copyText(entries) {
+    if (entries.length !== 1) return bullets(entries)
+    return isFolder(entries[0]) ? bullets(entries[0].notes) : entries[0].text
   }
 
   // New notes go first, but below the folders kept at the top.
@@ -130,8 +153,10 @@ QtObject {
     return replace(list, index, isFolder(n) ? { text: text, notes: n.notes } : { text: text, done: n.done })
   }
 
-  function toggle(list, index) {
-    return replace(list, index, { text: list[index].text, done: !list[index].done })
+  // Ticks the notes from one row to another, or unticks them when all are ticked.
+  function toggle(list, from, to) {
+    var done = list.slice(from, to + 1).some(function(n) { return !isFolder(n) && !n.done })
+    return list.map(function(n, i) { return i < from || i > to || isFolder(n) ? n : { text: n.text, done: done } })
   }
 
   function move(list, from, to) {
@@ -140,8 +165,12 @@ QtObject {
     return next
   }
 
-  // Moves the note with this text from one folder to another, or returns null
-  // when it or either folder is gone.
+  // Moves the notes with these texts from one folder to another, in the same
+  // order, or returns null when one of them or either folder is gone.
+  function transferAll(entries, texts, from, to) {
+    return texts.reduceRight(function(next, text) { return next && transfer(next, text, from, to) }, entries)
+  }
+
   function transfer(entries, text, from, to) {
     if ((from !== "" && !hasFolder(entries, from)) || (to !== "" && !hasFolder(entries, to))) return null
     var source = level(entries, from), index = -1

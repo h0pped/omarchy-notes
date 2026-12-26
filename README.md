@@ -21,6 +21,9 @@ Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders. 
     <td valign="top" width="50%"><b>Writing on with E</b><br><br><img src="screenshots/edit.png" alt="A note with several lines in the text box"></td>
     <td valign="top" width="50%"><b>Links, opened with O</b><br><br><img src="screenshots/link.png" alt="A note with a web address in it"></td>
   </tr>
+  <tr>
+    <td valign="top" width="50%"><b>Several at once with Shift+↑↓</b><br><br><img src="screenshots/select.png" alt="Three notes selected in a folder"></td>
+  </tr>
 </table>
 
 ## Install
@@ -47,6 +50,7 @@ The panel opens in the typing line. Press `↓` for the list.
 | `Enter` | Add the note (while typing) |
 | `Shift+Enter` | Add it and keep writing on a new line |
 | `Space` | Tick a note |
+| `Shift+↑` / `Shift+↓` | Select several |
 | `→` / `←` | Open / leave a folder, or show all of a long note / fold it |
 | `/` | Search every folder (while typing, only on an empty line) |
 | `F`, or `Ctrl+F` while typing | New folder |
@@ -63,6 +67,10 @@ The panel opens in the typing line. Press `↓` for the list.
 | `Esc` | Close |
 
 Letter keys work on Cyrillic layouts too: press the same key as in English.
+
+## Several at once
+
+`Shift+↑` and `Shift+↓` select neighbouring notes and folders. `Super+C` then copies them as a bullet list, `C` sends exactly those to the coding agent (from a folder, what is unfinished), and `Space`, `M` and `X` tick, move and delete them all. `Esc` or a plain arrow lets go.
 
 ## Editing and undo
 

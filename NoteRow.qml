@@ -52,6 +52,9 @@ CursorSurface {
   signal committed(string text)
   signal canceled()
 
+  // The row with the cursor looks as selected as the others, plus its border.
+  fill: current ? currentFill : Style.hoverFillFor(foreground, accent)
+
   implicitHeight: Math.max(Style.spacing.popupRowHeight,
     (editing ? editor.implicitHeight : label.implicitHeight) + Style.space(10))
 
