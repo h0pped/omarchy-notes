@@ -49,6 +49,21 @@ Panel {
   property var pointer: null
   property string problem: ""
 
+  // Rows are built a page at a time, as the cursor or the scrolling nears the
+  // end of those there are, so a long list opens as fast as a short one.
+  readonly property int page: 24
+  property int limit: page
+
+  // Whether the keys go to the input line. Kept here rather than read from its
+  // focus, which comes and goes as the panel opens and closes: the hints would
+  // change then, and the panel jump in size.
+  property bool typing: true
+  function firstPage() {
+    if (view) view.toTop()
+    limit = page
+  }
+  function reach(index) { if (index + 8 >= limit && limit < notes.length) limit = index + 8 + page }
+
   // While searching, the input line takes the query and the list shows what it
   // finds in every folder. The index is only built then.
   property bool searching: false
@@ -66,8 +81,9 @@ Panel {
   readonly property Item view: panel.loadedContent
 
   onAllChanged: if (folder !== "" && !Model.hasFolder(all, folder)) folder = ""
-  onFolderChanged: expanded = false
+  onFolderChanged: { expanded = false; firstPage() }
   onCursorChanged: {
+    reach(cursor)
     expanded = false
     if (confirming !== "") { confirming = ""; problem = "" }
   }
@@ -119,17 +135,20 @@ Panel {
     store.reread()
     folder = ""
     cursor = -1
+    firstPage()
+    typing = true
     pointer = null
     problem = ""
     controller.show()
   }
 
+  // Out of sight first, so that none of the tidying up is seen.
   function close() {
+    controller.hide()
     endSearch()
     editIndex = -1
     naming = false
     moving = null
-    controller.hide()
   }
 
   // Saves the open folder's list, or with saveAll the whole file.
@@ -234,6 +253,7 @@ Panel {
   function endEdit(text) {
     var index = editIndex
     editIndex = -1
+    typing = false
     if (view) view.forceActiveFocus()
     if (index < 0 || !notes[index]) return
     var named = Model.isFolder(notes[index])
@@ -311,6 +331,7 @@ Panel {
   function focusList() {
     if (notes.length === 0) return
     cursor = Math.max(0, cursor)
+    typing = false
     view.forceActiveFocus()
   }
 
@@ -349,6 +370,18 @@ Panel {
     contentWidth: panel.fittedContentWidth(Style.space(400))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
+    // Opens, closes and resizes at once. The kit fades its card in and out and
+    // eases its height; this panel is opened too often to wait for that. If the
+    // card can't be found, it animates like the others.
+    onHeightLiveChanged: if (heightLive) heightLive = false
+    onLoadedContentChanged: {
+      var card = loadedContent
+      while (card && card.shown === undefined) card = card.parent
+      if (!card) return
+      card.opacity = Qt.binding(function() { return root.opened ? 1 : 0 })
+      card.transform = []
+    }
+
     content: PanelKeyCatcher {
       id: keys
       property alias input: input
@@ -372,6 +405,23 @@ Panel {
       }
 
       function toTop() { flick.contentY = 0 }
+
+      // One slot for each row. Spare rows are hidden and used again, as going
+      // in and out of a folder would otherwise build the list each time.
+      ListModel { id: slots }
+      ListModel { id: foundSlots }
+      function fit(model, count) { while (model.count < count) model.append({ slot: 0 }) }
+      readonly property int rowCount: Math.min(root.notes.length, root.limit)
+      readonly property int foundCount: root.results.hits.length
+      onRowCountChanged: fit(slots, rowCount)
+      onFoundCountChanged: fit(foundSlots, foundCount)
+      // Later, once the list has settled, since it may be resizing now.
+      function growSoon() { Qt.callLater(grow) }
+      function grow() {
+        if (!root.finding && flick.contentY > 0 && flick.contentY + flick.height * 2 > flick.contentHeight)
+          root.reach(root.limit)
+      }
+      Component.onCompleted: { fit(slots, rowCount); fit(foundSlots, foundCount) }
 
       // Brings a row into view when the list has only just been filled.
       function show(index) {
@@ -520,7 +570,7 @@ Panel {
           placeholderText: strings.t(root.searching ? "placeholder.search" : (root.naming ? "placeholder.folder" : "placeholder"))
           foreground: root.foreground
           font.family: root.fontFamily
-          onActiveFocusChanged: if (activeFocus) root.cursor = -1
+          onActiveFocusChanged: if (activeFocus) { root.typing = true; root.cursor = -1 }
           // The pointer may have marked a row; hovering never takes the
           // keyboard, so typing can't turn into list commands.
           onTextEdited: root.cursor = -1
@@ -588,6 +638,7 @@ Panel {
           clip: true
           boundsBehavior: Flickable.StopAtBounds
           interactive: contentHeight > height
+          onContentYChanged: keys.growSoon()
           Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
           function reveal(item) {
@@ -601,14 +652,13 @@ Panel {
             width: flick.width
             spacing: Style.space(2)
 
-            // Counted rather than given the array, so a change updates the
-            // rows in place and the list keeps its scroll position.
             Repeater {
               id: rows
-              model: root.notes.length
+              model: slots
 
               NoteRow {
                 required property int index
+                visible: index < keys.rowCount
                 width: list.width
                 note: root.notes[index] || ({ text: "", done: false })
                 folder: Model.isFolder(note)
@@ -646,11 +696,12 @@ Panel {
             spacing: Style.space(2)
 
             Repeater {
-              model: root.results.hits.length
+              model: foundSlots
 
               NoteRow {
                 required property int index
                 readonly property var found: root.results.hits[index] || null
+                visible: index < keys.foundCount
                 width: foundList.width
                 result: true
                 note: found ? found.entry : ({ text: "", done: false })
@@ -671,6 +722,8 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
+          // Always room for two lines, so a shorter hint doesn't move anything.
+          height: Math.max(implicitHeight, implicitHeight / Math.max(1, lineCount) * 2)
           width: parent.width
           wrapMode: Text.Wrap
           horizontalAlignment: Text.AlignLeft
@@ -679,7 +732,7 @@ Panel {
             if (root.searching) return strings.t("hints.search")
             if (root.naming) return strings.t("hints.naming")
             if (root.moving) return strings.t("hints.moving")
-            if (input.activeFocus) return strings.t(root.folder === "" ? "hints.input" : "hints.inputInFolder")
+            if (root.typing) return strings.t(root.folder === "" ? "hints.input" : "hints.inputInFolder")
             if (Model.isFolder(root.notes[root.cursor])) return strings.t("hints.folder")
             return strings.t(root.folder === "" ? "hints.list" : "hints.listInFolder")
           }
