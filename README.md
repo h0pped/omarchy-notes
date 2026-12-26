@@ -69,7 +69,7 @@ In `~/.local/share/quick-notes/notes.json`, outside this repository. The file is
 tests/run
 ```
 
-Checks the list logic with Node, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `node` and `sway`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
+Checks the list logic, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `sway` and `qt6-declarative`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
 
 ## Licence
 

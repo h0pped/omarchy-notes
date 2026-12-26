@@ -5,7 +5,6 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
 
 // A bar button that opens a keyboard-driven list of notes. The file is the
 // only copy: every change is written, then read back, so the panel shows what
@@ -21,15 +20,15 @@ Panel {
   readonly property string filePath:
     (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/quick-notes/notes.json"
 
-  readonly property var parsed: Model.parse(store.text)
+  readonly property var parsed: logic.parse(store.text)
   readonly property bool readable: parsed !== null
   readonly property var all: parsed || []
-  readonly property int openNotes: Model.openCount(all)
+  readonly property int openNotes: logic.openCount(all)
 
   // The open folder's name, "" at the top, and the entries listed there.
   property string folder: ""
-  readonly property var notes: Model.level(all, folder)
-  readonly property int doneNotes: Model.doneCount(notes)
+  readonly property var notes: logic.level(all, folder)
+  readonly property int doneNotes: logic.doneCount(notes)
 
   // The row the keyboard is on; -1 is the input line.
   property int cursor: -1
@@ -70,9 +69,9 @@ Panel {
   property string draft: ""
   property int hit: 0
   readonly property string query: searching && view ? view.input.text : ""
-  readonly property var index: searching ? Model.searchIndex(all) : []
+  readonly property var index: searching ? logic.searchIndex(all) : []
   readonly property bool finding: query.trim() !== ""
-  readonly property var results: finding ? Model.search(index, query) : ({ hits: [], total: 0 })
+  readonly property var results: finding ? logic.search(index, query) : ({ hits: [], total: 0 })
   onQueryChanged: { hit = 0; if (view) view.toTop() }
   onResultsChanged: if (hit >= results.hits.length) hit = 0
 
@@ -80,7 +79,7 @@ Panel {
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property Item view: panel.loadedContent
 
-  onAllChanged: if (folder !== "" && !Model.hasFolder(all, folder)) folder = ""
+  onAllChanged: if (folder !== "" && !logic.hasFolder(all, folder)) folder = ""
   onFolderChanged: { expanded = false; firstPage() }
   onCursorChanged: {
     reach(cursor)
@@ -119,8 +118,8 @@ Panel {
   function goTo(number) {
     var item = results.hits[number]
     if (!item) return
-    var name = Model.isFolder(item.entry) ? item.entry.text : item.folder
-    var row = Model.isFolder(item.entry) ? 0 : item.index
+    var name = logic.isFolder(item.entry) ? item.entry.text : item.folder
+    var row = logic.isFolder(item.entry) ? 0 : item.index
     endSearch()
     cursor = -1
     folder = name
@@ -152,12 +151,12 @@ Panel {
   }
 
   // Saves the open folder's list, or with saveAll the whole file.
-  function save(next) { return saveAll(Model.withLevel(all, folder, next)) }
+  function save(next) { return saveAll(logic.withLevel(all, folder, next)) }
 
   function saveAll(next) {
     if (!readable) return false
     problem = ""
-    writer.setText(Model.serialize(next))
+    writer.setText(logic.serialize(next))
     if (problem !== "") return false
     var peers = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
     for (var i = 0; i < peers.length; i++)
@@ -169,10 +168,10 @@ Panel {
   function reread() { store.reread() }
 
   function add(text) {
-    var value = Model.clean(text)
+    var value = logic.clean(text)
     if (value === "") return false
-    if (Model.count(all) >= Model.MAX_NOTES) { problem = strings.t("error.full"); return false }
-    return save(Model.add(notes, value))
+    if (logic.count(all) >= logic.maxNotes) { problem = strings.t("error.full"); return false }
+    return save(logic.add(notes, value))
   }
 
   function startNaming() {
@@ -183,17 +182,17 @@ Panel {
   }
 
   function addFolder(text) {
-    var name = Model.cleanName(text)
+    var name = logic.cleanName(text)
     if (name === "") return false
-    if (Model.hasFolder(all, name)) { problem = strings.t("error.folderExists"); return false }
-    if (Model.count(all) >= Model.MAX_NOTES) { problem = strings.t("error.full"); return false }
-    if (!saveAll(Model.addFolder(all, name))) return false
+    if (logic.hasFolder(all, name)) { problem = strings.t("error.folderExists"); return false }
+    if (logic.count(all) >= logic.maxNotes) { problem = strings.t("error.full"); return false }
+    if (!saveAll(logic.addFolder(all, name))) return false
     naming = false
     return true
   }
 
   function enterFolder(index) {
-    if (folder !== "" || !Model.isFolder(notes[index])) return
+    if (folder !== "" || !logic.isFolder(notes[index])) return
     naming = false
     problem = ""
     folder = notes[index].text
@@ -204,7 +203,7 @@ Panel {
 
   function leaveFolder() {
     if (folder === "") return
-    var index = Model.folderIndex(all, folder)
+    var index = logic.folderIndex(all, folder)
     editIndex = -1
     problem = ""
     folder = ""
@@ -215,7 +214,7 @@ Panel {
 
   // Opens a folder, ticks a note.
   function activate(index) {
-    if (Model.isFolder(notes[index])) enterFolder(index)
+    if (logic.isFolder(notes[index])) enterFolder(index)
     else toggleDone(index)
   }
 
@@ -224,23 +223,23 @@ Panel {
   function moveNote() {
     var entry = notes[cursor]
     if (!moving) {
-      if (!entry || Model.isFolder(entry)) return
-      if (!all.some(Model.isFolder)) { problem = strings.t("error.noFolders"); return }
+      if (!entry || logic.isFolder(entry)) return
+      if (!all.some(logic.isFolder)) { problem = strings.t("error.noFolders"); return }
       problem = ""
       moving = { text: entry.text, from: folder }
       return
     }
-    var to = Model.isFolder(entry) ? entry.text : folder
+    var to = logic.isFolder(entry) ? entry.text : folder
     var note = moving
     moving = null
     if (to === note.from) return
-    var next = Model.transfer(all, note.text, note.from, to)
+    var next = logic.transfer(all, note.text, note.from, to)
     if (next) saveAll(next)
     else problem = strings.t("error.moved")
   }
 
   function toggleDone(index) {
-    if (notes[index] && !Model.isFolder(notes[index])) save(Model.toggle(notes, index))
+    if (notes[index] && !logic.isFolder(notes[index])) save(logic.toggle(notes, index))
   }
 
   function startEdit(index) {
@@ -256,18 +255,18 @@ Panel {
     typing = false
     if (view) view.forceActiveFocus()
     if (index < 0 || !notes[index]) return
-    var named = Model.isFolder(notes[index])
-    var value = named ? Model.cleanName(text) : Model.clean(text)
+    var named = logic.isFolder(notes[index])
+    var value = named ? logic.cleanName(text) : logic.clean(text)
     if (value === "" || value === notes[index].text) return
-    var taken = named ? Model.folderIndex(all, value) : -1
+    var taken = named ? logic.folderIndex(all, value) : -1
     if (taken >= 0 && taken !== index) { problem = strings.t("error.folderExists"); return }
-    save(Model.rename(notes, index, value))
+    save(logic.rename(notes, index, value))
   }
 
   // Says so in place of the hints for a moment. The text is an argument, never
   // part of a shell command.
   function copy(entry) {
-    var text = entry ? Model.copyText(entry) : ""
+    var text = entry ? logic.copyText(entry) : ""
     if (text === "") return
     Quickshell.execDetached(["wl-copy", "--", text])
     copied.restart()
@@ -284,19 +283,19 @@ Panel {
   // Opens the default coding agent in a new window with the note as its prompt.
   // Passed as an argument, never through a shell, so a note can't run anything.
   function sendToClaude(index) {
-    if (!notes[index] || Model.isFolder(notes[index])) return
-    Quickshell.execDetached(["omarchy-agent-prompt", Model.prompt(notes[index])])
+    if (!notes[index] || logic.isFolder(notes[index])) return
+    Quickshell.execDetached(["omarchy-agent-prompt", logic.prompt(notes[index])])
     close()
   }
 
   function drop(matches) {
-    var result = Model.take(notes, matches)
+    var result = logic.take(notes, matches)
     if (result.removed.length > 0 && save(result.kept)) { removed = result.removed; removedFrom = folder }
   }
 
   function deleteAt(index) {
     var entry = notes[index]
-    if (Model.isFolder(entry) && entry.notes.length > 0 && confirming !== entry.text) {
+    if (logic.isFolder(entry) && entry.notes.length > 0 && confirming !== entry.text) {
       cursor = index
       confirming = entry.text
       problem = strings.tn("confirm.folder", entry.notes.length).arg(Commons.I18n.formatNumber(entry.notes.length))
@@ -305,21 +304,21 @@ Panel {
     confirming = ""
     drop(function(n, i) { return i === index })
   }
-  function clearDone() { drop(function(n) { return !Model.isFolder(n) && n.done }) }
+  function clearDone() { drop(function(n) { return !logic.isFolder(n) && n.done }) }
 
   function undo() {
     if (removed.length === 0) return
     var entries = removed.map(function(r) { return r.note })
-    if (Model.count(all) + Model.count(entries) > Model.MAX_NOTES) { problem = strings.t("error.full"); return }
+    if (logic.count(all) + logic.count(entries) > logic.maxNotes) { problem = strings.t("error.full"); return }
     // Back where it was, or at the top when that folder is gone.
-    var from = Model.hasFolder(all, removedFrom) ? removedFrom : ""
-    if (saveAll(Model.withLevel(all, from, Model.restore(Model.level(all, from), removed)))) removed = []
+    var from = logic.hasFolder(all, removedFrom) ? removedFrom : ""
+    if (saveAll(logic.withLevel(all, from, logic.restore(logic.level(all, from), removed)))) removed = []
   }
 
   function reorder(step) {
     var to = cursor + step
     if (cursor < 0 || to < 0 || to >= notes.length) return
-    if (save(Model.move(notes, cursor, to))) cursor = to
+    if (save(logic.move(notes, cursor, to))) cursor = to
   }
 
   // Rows that move under a resting pointer report it too, when a note expands
@@ -352,6 +351,7 @@ Panel {
     view.forceActiveFocus()
   }
 
+  Logic { id: logic }
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   Commons.WatchedFile { id: store; path: root.filePath }
@@ -451,7 +451,7 @@ Panel {
       onMoveRequested: function(dx, dy) {
         if (dy !== 0) root.moveCursor(dy)
         else if (dx > 0) {
-          if (Model.isFolder(root.notes[root.cursor])) root.enterFolder(root.cursor)
+          if (logic.isFolder(root.notes[root.cursor])) root.enterFolder(root.cursor)
           else root.expanded = keys.canExpand(root.cursor)
         } else if (root.expanded) root.expanded = false
         else root.leaveFolder()
@@ -521,7 +521,7 @@ Panel {
 
           Text {
             id: counter
-            readonly property int open: Model.openCount(root.notes)
+            readonly property int open: logic.openCount(root.notes)
             textFormat: Text.PlainText
             visible: root.searching ? root.finding : title.action === "" && root.notes.length > 0
             anchors.left: title.right
@@ -585,7 +585,7 @@ Panel {
           id: input
           width: parent.width
           enabled: root.readable
-          maximumLength: root.naming ? Model.MAX_NAME : Model.MAX_LENGTH
+          maximumLength: root.naming ? logic.maxName : logic.maxLength
           placeholderText: strings.t(root.searching ? "placeholder.search" : (root.naming ? "placeholder.folder" : "placeholder"))
           foreground: root.foreground
           font.family: root.fontFamily
@@ -682,8 +682,8 @@ Panel {
                 visible: index < keys.rowCount
                 width: list.width
                 note: root.notes[index] || ({ text: "", done: false })
-                folder: Model.isFolder(note)
-                openNotes: folder ? Model.openCount(note.notes) : 0
+                folder: logic.isFolder(note)
+                openNotes: folder ? logic.openCount(note.notes) : 0
                 picked: !!root.moving && !folder && root.moving.from === root.folder && root.moving.text === note.text
                 hasCursor: root.cursor === index
                 editing: root.editIndex === index
@@ -726,10 +726,10 @@ Panel {
                 width: foundList.width
                 result: true
                 note: found ? found.entry : ({ text: "", done: false })
-                markup: found ? Model.marked(found, root.query, String(root.foreground)) : ""
+                markup: found ? logic.marked(found, root.query, String(root.foreground)) : ""
                 place: found ? found.folder : ""
-                folder: Model.isFolder(note)
-                openNotes: folder ? Model.openCount(note.notes) : 0
+                folder: logic.isFolder(note)
+                openNotes: folder ? logic.openCount(note.notes) : 0
                 hasCursor: root.hit === index
                 foreground: root.foreground
                 fontFamily: root.fontFamily
@@ -755,7 +755,7 @@ Panel {
             if (root.naming) return strings.t("hints.naming")
             if (root.moving) return strings.t("hints.moving")
             if (root.typing) return strings.t(root.folder === "" ? "hints.input" : "hints.inputInFolder")
-            if (Model.isFolder(root.notes[root.cursor])) return strings.t("hints.folder")
+            if (logic.isFolder(root.notes[root.cursor])) return strings.t("hints.folder")
             return strings.t(root.folder === "" ? "hints.list" : "hints.listInFolder")
           }
           color: Qt.darker(root.foreground, 1.6)

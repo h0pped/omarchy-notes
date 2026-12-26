@@ -1,0 +1,84 @@
+import QtQuick
+import QtTest
+import ".."
+
+// The list logic in Logic.qml, without any interface.
+TestCase {
+  id: test
+  name: "logic"
+
+  Logic { id: logic }
+
+  function note(text, done) { return { text: text, done: done === true } }
+  function folder(text, notes) { return { text: text, notes: notes || [] } }
+  function texts(list) { return list.map(function(n) { return n.text }) }
+  function same(actual, expected) { compare(JSON.stringify(actual), JSON.stringify(expected)) }
+  function many(count) { var list = []; for (var i = 0; i < count; i++) list.push({ text: "x" }); return list }
+
+  function test_reads_its_own_files() {
+    same(logic.parse(""), [])
+    same(logic.parse('[{"text":"a"}]'), [note("a")])
+    var list = [folder("Work", [note("b", true)]), note("a")]
+    same(logic.parse(logic.serialize(list)), list)
+  }
+
+  function test_refuses_anything_else() {
+    var bad = ["{", "{}", '[{"text":1}]', '[{"text":"F","notes":[{"text":"G","notes":[]}]}]',
+      '[{"text":"F","notes":[]},{"text":"f","notes":[]}]', JSON.stringify(many(501)),
+      JSON.stringify([{ text: "F", notes: many(500) }]), JSON.stringify([{ text: "x".repeat(1001) }])]
+    bad.forEach(function(text) { verify(logic.parse(text) === null, text.slice(0, 60)) })
+  }
+
+  function test_adds_below_the_folders() {
+    same(texts(logic.add([folder("Work"), note("a")], "new")), ["Work", "new", "a"])
+  }
+
+  function test_moves_between_folders() {
+    var list = [folder("Work"), note("a"), note("b", true)], before = JSON.stringify(list)
+    var moved = logic.transfer(list, "b", "", "Work")
+    same(moved, [folder("Work", [note("b", true)]), note("a")])
+    same(texts(logic.transfer(moved, "b", "Work", "")), ["Work", "b", "a"])
+    verify(logic.transfer(list, "gone", "", "Work") === null)
+    verify(logic.transfer(list, "a", "", "Gone") === null)
+    compare(JSON.stringify(list), before)
+  }
+
+  function test_counts_renames_deletes_and_restores() {
+    var list = [folder("Work", [note("b", true), note("c")]), note("a")]
+    compare(logic.count(list), 4)
+    compare(logic.openCount(list), 2)
+    compare(logic.rename(list, 0, "Home")[0].text, "Home")
+    var cut = logic.take(list, function(n, i) { return i === 0 })
+    same(texts(cut.kept), ["a"])
+    same(logic.restore(cut.kept, cut.removed), list)
+    same(texts(logic.restore(logic.addFolder(cut.kept, "work"), cut.removed)), ["Work 2", "work", "a"])
+  }
+
+  function test_copies() {
+    compare(logic.copyText(note("a & b")), "a & b")
+    compare(logic.copyText(folder("Work", [note("b"), note("c")])), "b\nc")
+  }
+
+  readonly property var index: logic.searchIndex([
+    folder("Lab ideas", [note("Habit tracker"), note("done habit", true)]), note("cohabit"), note("Café crème"),
+    note("Ёлка и йод"), note("a <b>x</b> & tag"), note("word ".repeat(40) + "needle end"), note("<img src=x>")])
+  function find(query) { return texts(logic.search(index, query).hits.map(function(h) { return h.entry })) }
+  function marked(query) { return logic.marked(logic.search(index, query).hits[0], query, "#f") }
+
+  function test_finds_words_in_any_order() {
+    same(find("habit"), ["Habit tracker", "cohabit", "done habit"])
+    same(find("hab lab"), ["Habit tracker", "done habit"])
+    same(find("cafe creme"), ["Café crème"])
+    same(find("елка"), ["Ёлка и йод"])
+    compare(find("LAB")[0], "Lab ideas")
+    same(find("zzz"), [])
+    same(find("  "), [])
+  }
+
+  function test_marks_matches_and_escapes_the_rest() {
+    compare(marked("tag"), 'a &lt;b&gt;x&lt;/b&gt; &amp; <b><font color="#f">tag</font></b>')
+    verify(marked("creme").indexOf(">crème<") >= 0)
+    verify(marked("img").indexOf("<img") < 0)
+    verify(marked("needle").indexOf("…word") === 0 && marked("needle").length < 120)
+  }
+}
