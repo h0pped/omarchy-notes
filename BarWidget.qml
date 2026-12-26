@@ -264,6 +264,23 @@ Panel {
     save(Model.rename(notes, index, value))
   }
 
+  // Says so in place of the hints for a moment. The text is an argument, never
+  // part of a shell command.
+  function copy(entry) {
+    var text = entry ? Model.copyText(entry) : ""
+    if (text === "") return
+    Quickshell.execDetached(["wl-copy", "--", text])
+    copied.restart()
+  }
+
+  // Omarchy's Super+C arrives as Ctrl+C, or as Ctrl+Shift+C when the window
+  // behind the panel is a terminal.
+  function isCopy(key, text, modifiers) {
+    return !!(modifiers & Qt.ControlModifier) && (key === Qt.Key_C || text === "\u0003" || text.toLowerCase() === "c")
+  }
+
+  Timer { id: copied; interval: 1200 }
+
   // Opens the default coding agent in a new window with the note as its prompt.
   // Passed as an argument, never through a shell, so a note can't run anything.
   function sendToClaude(index) {
@@ -447,7 +464,9 @@ Panel {
         else root.close()
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      onTextKey: function(t) {
+      onTextKey: function(t, modifiers) {
+        if (root.isCopy(0, t, modifiers)) root.copy(root.notes[root.cursor])
+        if (modifiers & Qt.ControlModifier) return
         var key = t.toLowerCase()
         if (key === "e") root.startEdit(root.cursor)
         else if (key === "c") root.sendToClaude(root.cursor)
@@ -578,6 +597,8 @@ Panel {
             if (root.searching) {
               if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.goTo(root.hit)
               else if (event.key === Qt.Key_Escape || (event.key === Qt.Key_Backspace && text === "")) root.endSearch()
+              else if (root.isCopy(event.key, event.text, event.modifiers) && selectedText === "")
+                root.copy(root.results.hits[root.hit] ? root.results.hits[root.hit].entry : null)
               else if (event.key === Qt.Key_Down) root.moveHit(1)
               else if (event.key === Qt.Key_Up) root.moveHit(-1)
               else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return
@@ -728,6 +749,7 @@ Panel {
           wrapMode: Text.Wrap
           horizontalAlignment: Text.AlignLeft
           text: {
+            if (copied.running) return strings.t("copied")
             if (root.editIndex >= 0) return strings.t("hints.edit")
             if (root.searching) return strings.t("hints.search")
             if (root.naming) return strings.t("hints.naming")

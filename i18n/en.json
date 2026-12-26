@@ -17,7 +17,7 @@
   "undo": "Undo delete",
   "clearDone": "Delete finished notes",
   "hints.input": "Enter add · / search · ↓ list · Ctrl+F new folder · Esc close",
-  "hints.list": "→ read all · Space done · C Claude · E edit · M move · X delete · U undo · Ctrl+↑↓ order · F folder · N new · / search",
+  "hints.list": "→ read all · Space done · C Claude · Super+C copy · E edit · M move · X delete · U undo · Ctrl+↑↓ order · F folder · / search",
   "hints.edit": "Enter save · Esc cancel",
   "error.read": "The notes file isn't valid, so it was left alone. Fix or move it: %1",
   "error.save": "Couldn't save to %1",
@@ -34,7 +34,7 @@
   "hints.naming": "Enter create · Esc cancel",
   "hints.moving": "Go to a folder and press M to put the note there · Esc cancel",
   "hints.folder": "→ open · E rename · X delete · U undo · Ctrl+↑↓ order · F new folder · N new · / search",
-  "hints.listInFolder": "← back · → read all · Space done · C Claude · E edit · M move · X delete · U undo · Ctrl+↑↓ order · N new · / search",
+  "hints.listInFolder": "← back · → read all · Space done · C Claude · Super+C copy · E edit · M move · X delete · U undo · Ctrl+↑↓ order · / search",
   "error.folderExists": "There's already a folder with that name.",
   "error.noFolders": "Make a folder first: press F.",
   "error.moved": "That note or folder has changed, so nothing was moved.",
@@ -51,5 +51,6 @@
   "hints.search": "↑↓ choose · Enter go to it · Esc back",
   "title.action": "%1 → %2",
   "title.actionRtl": "%1 ← %2",
-  "moveNote": "Move note"
+  "moveNote": "Move note",
+  "copied": "Copied"
 }

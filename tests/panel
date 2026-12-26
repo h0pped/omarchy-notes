@@ -1,0 +1,41 @@
+#!/bin/bash
+# tests/panel SUITE [PLUGIN_DIR]: one suite from panel.qml, on an invisible
+# screen with made-up notes. Prints what it checked; fails when a check does.
+suite=$1
+here=$(cd "$(dirname "$0")" && pwd)
+export PLUGIN=$(realpath "${2:-$here/..}") SUITE=$suite OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+export SHOTS=${SHOTS:-$work}
+mkdir -p "$work/shell" "$work/data/quick-notes"
+for file in "$OMARCHY_PATH"/shell/*; do ln -s "$file" "$work/shell/"; done
+rm "$work/shell/shell.qml"; cp "$here/panel.qml" "$work/shell/shell.qml"
+
+case $suite in
+  long | speed) jq -n '[range(500) | {text: "Sample note number \(.)", done: false}]' ;;
+  *) cat "$here/notes.json" ;;
+esac >"$work/data/quick-notes/notes.json"
+
+cat >"$work/sway" <<C
+xwayland disable
+output HEADLESS-1 resolution 1536x960
+exec sh -c 'XDG_DATA_HOME=$work/data timeout 25 quickshell -p $work/shell --no-color >$work/log 2>&1; timeout 2 wl-paste -n >$work/clipboard 2>/dev/null; swaymsg exit'
+C
+env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
+  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 timeout 35 sway -c "$work/sway" >"$work/sway.log" 2>&1
+
+case $suite in
+  copy) want="Try the new terminal font" ;;
+  copyterminal) want=$'Coffee beans\nOat milk' ;;
+  copysearch) want="Habit tracker in the bar" ;;
+esac
+{
+  grep -oE '(PASS|FAIL) .*' "$work/log"
+  # The shell's own warnings are no concern of ours; the plugin's are.
+  grep -E "WARN|ERROR" "$work/log" | grep -F "$PLUGIN/" | sed 's/^/FAIL /'
+  if [[ -n ${want:-} ]]; then
+    got=$(<"$work/clipboard")
+    [[ $got == "$want" ]] && echo "PASS clipboard holds it" || echo "FAIL clipboard holds \"$got\", expected \"$want\""
+  fi
+} >"$work/out"
+sed "s/^/  /; s/^  \(PASS\|FAIL\)/  \1 [$suite]/" "$work/out"
+grep -q "^PASS finished" "$work/out" && ! grep -q "^FAIL" "$work/out"

@@ -1,0 +1,15 @@
+#!/bin/bash
+# Every test: the list logic, then the panel. Speed is measured on its own, so
+# the others don't slow it down.
+cd "$(dirname "$0")" || exit 1
+for tool in node sway quickshell jq wl-paste; do
+  command -v $tool >/dev/null || { echo "These tests need $tool."; exit 1; }
+done
+failed=0
+node --test --test-reporter=dot model.test.js || failed=1
+jobs=()
+for suite in keys steady long copy copyterminal copysearch; do ./panel $suite & jobs+=($!); done
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+./panel speed || failed=1
+(( failed )) && echo "Some tests failed." || echo "All tests passed."
+exit $failed

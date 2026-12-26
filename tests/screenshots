@@ -1,0 +1,8 @@
+#!/bin/bash
+# Retakes the README's pictures in the current theme. Needs ImageMagick.
+cd "$(dirname "$0")" || exit 1
+SHOTS=$(mktemp -d); export SHOTS; trap 'rm -rf "$SHOTS"' EXIT
+./panel screenshots || exit 1
+for file in "$SHOTS"/*.png; do
+  magick "$file" -resize 1000x -strip +dither -colors 128 "PNG8:../screenshots/$(basename "$file")"
+done

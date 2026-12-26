@@ -1,0 +1,52 @@
+[
+  {
+    "text": "Lab ideas",
+    "notes": [
+      {
+        "text": "Habit tracker in the bar",
+        "done": false
+      },
+      {
+        "text": "Clipboard history with search",
+        "done": false
+      },
+      {
+        "text": "Pomodoro timer that dims the screen",
+        "done": false
+      },
+      {
+        "text": "Pick a name for the lab",
+        "done": true
+      }
+    ]
+  },
+  {
+    "text": "Groceries",
+    "notes": [
+      {
+        "text": "Coffee beans",
+        "done": false
+      },
+      {
+        "text": "Oat milk",
+        "done": false
+      }
+    ]
+  },
+  {
+    "text": "Try the new terminal font",
+    "done": false
+  },
+  {
+    "text": "Weekend project: a tiny weather widget for the bar. Show the temperature next to the clock and open a small card with the next few hours when clicked. Refresh every half hour and keep the last result, so it still shows something offline. Use the theme's colours and the system language for numbers. Keep it light: no background process, and nothing running while the card is closed. Add a setting for the city, with the current one as the default. Later: a rain warning an hour ahead, and sunrise and sunset times.",
+    "done": false
+  },
+  {
+    "text": "Water the plants",
+    "done": false
+  },
+  {
+    "text": "Set up the SSH key",
+    "done": true
+  }
+]

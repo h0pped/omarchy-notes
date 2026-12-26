@@ -89,6 +89,12 @@ function prompt(note) {
     + "\n\nIf you need more context, interview me first with 3-5 short questions. If it's already clear, just start."
 }
 
+// What copying puts on the clipboard: a note's text, or a folder's notes with
+// one on each line.
+function copyText(entry) {
+  return isFolder(entry) ? entry.notes.map(function(n) { return n.text }).join("\n") : entry.text
+}
+
 // New notes go first, but below the folders kept at the top.
 function add(list, text) {
   var at = 0

@@ -47,6 +47,7 @@ The panel opens in the typing line. Press `↓` for the list.
 | `F`, or `Ctrl+F` while typing | New folder |
 | `M` | Pick up a note, then put it in the folder you go to |
 | `C` | Send the note to the default coding agent |
+| `Super+C`, or `Ctrl+C` | Copy the note, or all the notes in a folder |
 | `E` / `X` / `U` | Edit / delete / undo |
 | `Ctrl+↑` / `Ctrl+↓` | Reorder |
 | `N` | Back to the typing line |
@@ -61,3 +62,15 @@ Words can be in any order and can be part of a folder's name, so `lab hab` finds
 ## Where notes are kept
 
 In `~/.local/share/quick-notes/notes.json`, outside this repository. The file isn't encrypted, so don't keep passwords in it.
+
+## Tests
+
+```bash
+tests/run
+```
+
+Checks the list logic with Node, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `node` and `sway`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
+
+## Licence
+
+[MIT](LICENSE)
