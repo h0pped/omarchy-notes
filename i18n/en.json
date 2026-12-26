@@ -52,5 +52,6 @@
   "title.action": "%1 → %2",
   "title.actionRtl": "%1 ← %2",
   "moveNote": "Move note",
-  "copied": "Copied"
+  "copied": "Copied",
+  "error.copy": "Couldn't copy that."
 }

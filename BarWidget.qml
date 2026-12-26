@@ -263,19 +263,36 @@ Panel {
     save(logic.rename(notes, index, value))
   }
 
-  // Says so in place of the hints for a moment. The text is an argument, never
-  // part of a shell command.
+  // Says so in place of the hints for a moment, once it is done. The text goes
+  // in through stdin, as a big folder is too long for an argument.
   function copy(entry) {
     var text = entry ? logic.copyText(entry) : ""
-    if (text === "") return
-    Quickshell.execDetached(["wl-copy", "--", text])
-    copied.restart()
+    if (text === "" || copier.running) return
+    problem = ""
+    copier.text = text
+    copier.stdinEnabled = true
+    copier.running = true
   }
 
   // Omarchy's Super+C arrives as Ctrl+C, or as Ctrl+Shift+C when the window
   // behind the panel is a terminal.
   function isCopy(key, text, modifiers) {
     return !!(modifiers & Qt.ControlModifier) && (key === Qt.Key_C || text === "\u0003" || text.toLowerCase() === "c")
+  }
+
+  Process {
+    id: copier
+    property string text: ""
+    command: ["wl-copy", "--type", "text/plain"]
+    onStarted: {
+      write(text)
+      text = ""
+      stdinEnabled = false
+    }
+    onExited: function(code) {
+      if (code === 0) copied.restart()
+      else root.problem = strings.t("error.copy")
+    }
   }
 
   Timer { id: copied; interval: 1200 }

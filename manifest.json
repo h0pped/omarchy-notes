@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "h0pped.notes",
   "name": "Quick Notes",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "author": "h0pped",
   "description": "Quick notes and to-dos in the bar, with folders",
   "kinds": ["bar-widget"],

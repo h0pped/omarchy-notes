@@ -61,6 +61,8 @@ ShellRoot {
     // The clipboard is read by tests/run afterwards.
     copy: [ function() { w.focusList(); w.cursor = 2; key(Qt.Key_C, Qt.ControlModifier); check("Ctrl+C doesn't start Claude", w.opened, true) } ],
     copyterminal: [ function() { w.focusList(); w.cursor = 1; key(Qt.Key_C, Qt.ControlModifier | Qt.ShiftModifier); check("Ctrl+Shift+C doesn't start Claude", w.opened, true) } ],
+    // More than fits in one argument to a command.
+    copybig: [ function() { w.focusList(); w.cursor = 0; key(Qt.Key_C, Qt.ControlModifier) } ],
     copysearch: [ function() { type("/habit") }, function() { key(Qt.Key_C, Qt.ControlModifier); check("copying keeps the search", w.searching, true) } ],
     // The size must not change while the panel can be seen, or it flickers.
     steady: [

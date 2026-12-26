@@ -12,6 +12,7 @@ rm "$work/shell/shell.qml"; cp "$here/panel.qml" "$work/shell/shell.qml"
 
 case $suite in
   long | speed) jq -n '[range(500) | {text: "Sample note number \(.)", done: false}]' ;;
+  copybig) jq -n '[{text: "Big", notes: [range(400) | {text: ("\(.) " + "я" * 990), done: false}]}]' ;;
   *) cat "$here/notes.json" ;;
 esac >"$work/data/quick-notes/notes.json"
 
@@ -26,6 +27,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
 case $suite in
   copy) want="Try the new terminal font" ;;
   copyterminal) want=$'Coffee beans\nOat milk' ;;
+  copybig) want=$(jq -r '.[0].notes[].text' "$work/data/quick-notes/notes.json") ;;
   copysearch) want="Habit tracker in the bar" ;;
 esac
 {
@@ -34,7 +36,7 @@ esac
   grep -E "WARN|ERROR" "$work/log" | grep -F "$PLUGIN/" | sed 's/^/FAIL /'
   if [[ -n ${want:-} ]]; then
     got=$(<"$work/clipboard")
-    [[ $got == "$want" ]] && echo "PASS clipboard holds it" || echo "FAIL clipboard holds \"$got\", expected \"$want\""
+    [[ $got == "$want" ]] && echo "PASS clipboard holds it" || echo "FAIL clipboard holds \"${got:0:40}\" (${#got} characters), expected \"${want:0:40}\" (${#want})"
   fi
 } >"$work/out"
 sed "s/^/  /; s/^  \(PASS\|FAIL\)/  \1 [$suite]/" "$work/out"
