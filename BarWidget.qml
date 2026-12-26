@@ -37,6 +37,8 @@ Panel {
   readonly property bool selecting: anchor >= 0
   readonly property int firstSelected: selecting ? Math.min(anchor, cursor) : cursor
   readonly property int lastSelected: selecting ? Math.max(anchor, cursor) : cursor
+  // True while notes change rows, for the highlight to go along at once.
+  property bool jumping: false
   property int editIndex: -1
   property string editOriginal: ""
   // What is being written in place of a note, kept as the note moves in the list.
@@ -312,10 +314,13 @@ Panel {
     return !!moving && moving.from === folder && moving.entries.some(function(n) { return logic.same(n, entry) })
   }
 
+  // The cursor stays where it is, on the next note, to go on ticking from there.
   function toggleDone(index) {
     var inside = targets(index).length > 1
     var from = inside ? firstSelected : index, to = inside ? lastSelected : index
-    if (targets(index).some(function(n) { return !logic.isFolder(n) })) save(logic.toggle(notes, from, to, now()))
+    if (!targets(index).some(function(n) { return !logic.isFolder(n) }) || !save(logic.toggle(notes, from, to, now()))) return
+    expanded = false
+    if (cursor >= 0) view.show(cursor)
   }
 
   function startEdit(index, more) {
@@ -444,11 +449,18 @@ Panel {
     view.show(cursor)
   }
 
+  // Moves the row the cursor is on, or all that is selected, which stays so.
   function reorder(step) {
-    anchor = -1
-    var to = cursor + step
-    if (cursor < 0 || to < 0 || to >= notes.length) return
-    if (save(logic.move(notes, cursor, to))) cursor = to
+    var first = firstSelected, last = lastSelected, start = anchor, end = cursor
+    if (first < 0 || first + step < 0 || last + step >= notes.length) return
+    jumping = true
+    // The row on that side goes to the other.
+    if (save(step < 0 ? logic.move(notes, first - 1, last) : logic.move(notes, last + 1, first))) {
+      cursor = end + step
+      if (start >= 0) anchor = start + step
+      view.show(step < 0 ? first - 1 : last + 1)
+    }
+    jumping = false
   }
 
   // Rows that move under a resting pointer report it too, when a note expands
@@ -890,6 +902,7 @@ Panel {
                 picked: root.isPicked(note)
                 hasCursor: root.cursor === index
                 current: root.selecting && index >= root.firstSelected && index <= root.lastSelected
+                jumping: root.jumping
                 editing: root.editIndex === index
                 draft: root.editDraft
                 maxLength: folder ? logic.maxName : logic.maxLength

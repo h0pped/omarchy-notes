@@ -36,7 +36,8 @@ notes done MILK >/dev/null; check "all of the text goes first" "$(all)" "Work{CI
 check "says so when it is ticked" "$(notes done milk)" 'Already ticked: "milk" in Work'
 notes done "хліб (1+" >/dev/null; check "any alphabet, and signs" "$(all)" "Work{CI/CD{} +milk} -buy milk +Купити ХЛІБ (1+1) +old"
 notes reopen old >/dev/null; notes done "buy" >/dev/null
-check "reopens, and dates it" "$(jq -c '[.[1].updated > "2026", .[3].done, .[3].updated > "2026"]' "$file")" "[true,false,true]"
+check "reopens, and dates it" "$(jq -c '[.[1].done, .[1].updated > "2026", .[2].updated > "2026"]' "$file")" "[false,true,true]"
+check "open ones first, the last ticked next" "$(all)" "Work{CI/CD{} +milk} -old +buy milk +Купити ХЛІБ (1+1)"
 notes move old --to "work/ci/cd" >/dev/null; check "moves, to a name with a slash" "$(all)" "Work{CI/CD{-old} +milk} +buy milk +Купити ХЛІБ (1+1)"
 notes move old --to / >/dev/null; check "moves to the top" "$(all)" "Work{CI/CD{} +milk} -old +buy milk +Купити ХЛІБ (1+1)"
 notes edit old $'new\nline' >/dev/null; check "edits" "$(notes)" $'Work/ (0 open, 1 done)\n  CI/CD/ (0 open, 0 done)\n[ ] new\n    line'
@@ -47,7 +48,7 @@ check "json" "$(notes list --json --all --in work | jq -c '.[] | [.text, .done, 
 put '[{"text":"A","notes":[{"text":"same","done":false},{"text":"B","notes":[{"text":"same","done":false}]}]},{"text":"tea one","done":false},{"text":"tea two","done":false}]'
 refused "several notes" 'fits 2 notes' done tea
 refused "the same note in two folders" 'fits 2 notes' done same
-notes done same --in A >/dev/null; check "the folder's own goes first" "$(all)" "A{+same B{-same}} -tea one -tea two"
+notes done same --in A >/dev/null; check "the folder's own goes first" "$(all)" "A{B{-same} +same} -tea one -tea two"
 refused "one of several texts is wrong" 'no note with "coffee"' done "tea one" coffee
 refused "no such folder" 'There is: A, A/B' add x --in C
 refused "too long" 'and "яя' add "$(printf 'я%.0s' {1..1001})"
@@ -59,6 +60,11 @@ refused "a wrong option" "doesn't take --to" add x --to A
 refused "a wrong command" 'there is no "ad"' ad x
 refused "nowhere to move to" 'needs --to' move "tea one"
 notes folder a >/dev/null; check "a folder once" "$(jq length "$file")" 3
+
+put '[{"text":"x","done":true},{"text":"a","done":false},{"text":"F","notes":[{"text":"b","done":false}]},{"text":"c","done":false}]'
+notes done a >/dev/null; check "sorts a mixed list" "$(all)" "F{-b} -c +a +x"
+notes move x --to F >/dev/null; check "a finished note moves below the open ones" "$(all)" "F{-b +x} -c +a"
+notes reopen x >/dev/null; check "an unticked one goes to the top" "$(all)" "F{-x -b} -c +a"
 
 put "$(jq -nc '[range(499) | {text: "n\(.)"}]')"
 refused "too many" 'more than 500' add x y

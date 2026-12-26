@@ -127,18 +127,24 @@ def pick($text; $done): ($text | clean) as $t | where($o.in) as $w
         else .[0] end
     end;
 
-# New entries go first, but notes below the folders kept at the top.
-def put($entry): if $entry | isfolder then [$entry] + . else
+def isdone: (isfolder | not) and .done == true;
+# New entries go first, but notes below the folders kept at the top, and
+# finished ones below everything that isn't.
+def put($entry): if $entry | isfolder then [$entry] + .
+  elif $entry | isdone then ((map(isdone | not) | rindex(true)) // -1) as $i | .[:$i + 1] + [$entry] + .[$i + 1:] else
   ((map(isfolder | not) | index(true)) // length) as $i | .[:$i] + [$entry] + .[$i:] end;
 def putin($at; $entry): setpath($at; getpath($at) | put($entry));
 
 def text: clean | if . == "" then "the text is empty" | fail
   elif longer(1000) then "a note can have 1000 characters, and \(shown) has \(units)" | fail else . end;
 
+# Finished notes end up last, the one just ticked first among them. An unticked
+# one goes to the top.
 def tick($done): reduce $ARGS.positional[] as $t ({entries: ., say: []};
   (.entries | pick($t; $done)) as $n | ($n | "\(.entry.text | shown) \(.folder | place)") as $what
   | if $n.already then .say += [(if $done then "Already ticked: " else "Already open: " end) + $what]
-    else .entries |= setpath($n.at; getpath($n.at) + {$done, updated: now_})
+    else .entries |= (delpaths([$n.at]) | setpath($n.at[:-1]; getpath($n.at[:-1])
+        | map(select(isdone | not)) + map(select(isdone)) | put($n.entry + {$done, updated: now_})))
       | .say += [(if $done then "Ticked " else "Reopened " end) + $what] end);
 
 def tally: [notes | .entry.done == true] | "\(map(select(not)) | length) open, \(map(select(.)) | length) done";

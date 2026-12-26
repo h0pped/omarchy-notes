@@ -173,10 +173,14 @@ QtObject {
     return isFolder(entries[0]) ? bullets(entries[0].notes) : entries[0].text
   }
 
-  // New entries go first, but notes below the folders kept at the top.
+  function isDone(entry) { return !isFolder(entry) && entry.done === true }
+
+  // New entries go first, but notes below the folders kept at the top, and
+  // finished ones below everything that isn't.
   function put(list, entry) {
     var at = 0
-    while (!isFolder(entry) && at < list.length && isFolder(list[at])) at++
+    if (isDone(entry)) list.forEach(function(n, i) { if (!isDone(n)) at = i + 1 })
+    else while (!isFolder(entry) && at < list.length && isFolder(list[at])) at++
     return list.slice(0, at).concat([entry], list.slice(at))
   }
 
@@ -194,9 +198,16 @@ QtObject {
   }
 
   // Ticks the notes from one row to another, or unticks them when all are ticked.
+  // Finished notes end up last, the ones just ticked first among them. Unticked
+  // ones go to the top.
   function toggle(list, from, to, at) {
     var done = list.slice(from, to + 1).some(function(n) { return !isFolder(n) && !n.done })
-    return list.map(function(n, i) { return i < from || i > to || isFolder(n) || n.done === done ? n : note(n.text, done, at) })
+    var changed = [], open = [], finished = []
+    list.forEach(function(n, i) {
+      if (i >= from && i <= to && !isFolder(n) && n.done !== done) changed.push(note(n.text, done, at))
+      else (isDone(n) ? finished : open).push(n)
+    })
+    return changed.reduceRight(put, open.concat(finished))
   }
 
   function move(list, from, to) {

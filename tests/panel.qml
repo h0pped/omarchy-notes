@@ -143,8 +143,8 @@ ShellRoot {
     ],
     linkclick: [
       function() { outside([{ text: "https://example.org/a?b=1&c=2", done: false }].concat(w.all)) },
-      function() { w.focusList(); var row = rows()[0]; events.mouseClick(row, 12, row.height / 2, Qt.LeftButton, 0, -1); check("a click beside the link ticks", w.notes[0].done, true)
-        events.mouseClick(row, 60, row.height / 2, Qt.LeftButton, 0, -1); check("a click on it opens it instead", [w.notes[0].done, w.opened], [true, false]) }
+      function() { w.focusList(); var row = rows()[0]; events.mouseClick(row, 12, row.height / 2, Qt.LeftButton, 0, -1); check("a click beside the link ticks", [w.notes[5].text.slice(0, 5), w.notes[5].done], ["https", true])
+        row = rows()[5]; events.mouseClick(row, 60, row.height / 2, Qt.LeftButton, 0, -1); check("a click on it opens it instead", [w.notes[5].done, w.opened], [true, false]) }
     ],
     claude: [ function() { w.focusList(); w.cursor = 2; type("c"); check("C closes the panel", w.opened, false) } ],
     claudefolder: [
@@ -160,12 +160,33 @@ ShellRoot {
         key(Qt.Key_Down); check("an arrow alone ends it", [w.selecting, w.cursor], [false, 1])
         key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Escape); check("so does Esc, and only it", [w.selecting, w.opened], [false, true])
         w.pointer = { x: 0, y: 0 }; w.cursor = 2; key(Qt.Key_Down, Qt.ShiftModifier); w.pointAt(5, 9, 9); check("the pointer leaves it alone", [w.firstSelected, w.lastSelected], [2, 3])
-        key(Qt.Key_Space); check("Space ticks them all", [w.notes[2].done, w.notes[3].done, w.notes[4].done], [true, true, false]); type("u")
+        key(Qt.Key_Space); check("Space ticks them all", w.notes.slice(2).map(function(n) { return n.text.slice(0, 5) + (n.done ? "+" : "") }), ["Water", "Try t+", "Weeke+", "Set u+"]); type("u")
         w.cursor = 2; key(Qt.Key_Down, Qt.ShiftModifier); type("m"); w.cursor = 1; type("m")
         check("M moves them all, in order", w.all[1].notes.map(function(n) { return n.text.slice(0, 7) }), ["Try the", "Weekend", "Coffee ", "Oat mil"]); type("u")
         w.cursor = 1; key(Qt.Key_Down, Qt.ShiftModifier); type("x"); check("X asks about a folder in it", names().length, 6); type("x"); check("X deletes them all", [names()[0], names()[1].slice(0, 7), names().length, w.cursor], ["Lab ideas", "Weekend", 4, 1])
         type("u"); check("each was one change", JSON.stringify(w.all) === before, true)
       }
+    ],
+    reorder: [
+      function() { before = JSON.stringify(w.all); w.focusList(); w.cursor = 2; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Down, Qt.ControlModifier) },
+      function() {
+        function order() { return names().map(function(n) { return n.slice(0, 3) }).join(" ") }
+        check("Ctrl+down moves all that is selected", order(), "Lab Gro Wat Try Wee Set"); check("it stays selected", [w.firstSelected, w.lastSelected, w.cursor], [3, 4, 4])
+        key(Qt.Key_Down, Qt.ControlModifier); check("and again", order(), "Lab Gro Wat Set Try Wee")
+        check("the highlight is there at once", rows().map(function(r) { return Qt.colorEqual(r.shade, r.hasCursor ? r.fill : r.current ? r.currentFill : "transparent") && (r.shade.a > 0) }), [false, false, false, false, true, true])
+        key(Qt.Key_Down, Qt.ControlModifier); check("it stops at the end", [order(), w.firstSelected, w.lastSelected], ["Lab Gro Wat Set Try Wee", 4, 5])
+        type("uu"); check("each step can be undone", JSON.stringify(w.all) === before, true)
+        // Selected from the bottom up, so the cursor is on the first.
+        w.cursor = 4; key(Qt.Key_Up, Qt.ShiftModifier); for (var i = 0; i < 5; i++) key(Qt.Key_Up, Qt.ControlModifier)
+        check("Ctrl+up goes to the top and stops", [order(), w.cursor, w.anchor], ["Wee Wat Lab Gro Try Set", 0, 1])
+        key(Qt.Key_Escape); key(Qt.Key_Down, Qt.ControlModifier); check("one alone still moves", [order(), w.cursor, w.selecting], ["Wat Wee Lab Gro Try Set", 1, false])
+      }
+    ],
+    ticks: [
+      function() { w.focusList(); w.cursor = 2; key(Qt.Key_Space); check("a ticked note goes first among the finished", names().map(function(n) { return n.slice(0, 5) }), ["Lab i", "Groce", "Weeke", "Water", "Try t", "Set u"]); check("the cursor is on the next one", selected().text.slice(0, 5), "Weeke") },
+      function() { key(Qt.Key_Right); check("it is unfolded", w.expanded, true); key(Qt.Key_Space); check("the next is folded", [w.expanded, selected().text], [false, "Water the plants"]) },
+      function() { w.cursor = 5; key(Qt.Key_Space); check("an unticked note goes to the top, below the folders", [names()[2], w.notes[2].done], ["Set up the SSH key", false]); type("uuu"); check("U takes each back", names()[2].slice(0, 5), "Try t") },
+      function() { w.cursor = 5; type("m"); w.cursor = 1; type("m"); check("a finished note moves below the open ones", w.all[1].notes.map(function(n) { return n.text }), ["Coffee beans", "Oat milk", "Set up the SSH key"]) }
     ],
     subfolders: [
       function() { w.focusList(); w.cursor = 0; key(Qt.Key_Right); type("f"); check("F works in a folder", w.naming, true); type("Later"); key(Qt.Key_Return) },
@@ -189,7 +210,7 @@ ShellRoot {
       function() { check("a date from another year has it", rows()[0].updated, "5 Mar 2020"); check("no date shows nothing", rows()[1].updated, ""); check("nor does a broken one show as such", /invalid|nan/i.test(rows()[2].updated), false) },
       function() { type("new"); key(Qt.Key_Return); check("a new note shows the time", /^\d\d:\d\d$/.test(rows()[0].updated), true)
         w.focusList(); w.cursor = 1; type("e"); key(Qt.Key_Return); check("an edit that changes nothing keeps it", rows()[1].updated, "5 Mar 2020"); key(Qt.Key_Down, Qt.ControlModifier); check("so does moving it", rows()[2].updated, "5 Mar 2020")
-        key(Qt.Key_Space); check("a tick is an update", /:/.test(rows()[2].updated), true); type("u"); check("undo takes that back", rows()[2].updated, "5 Mar 2020"); check("and it was saved", w.all[2].updated, "2020-03-05T12:00:00Z") }
+        key(Qt.Key_Space); check("a tick is an update", /:/.test(rows()[3].updated), true); type("u"); check("undo takes that back", rows()[2].updated, "5 Mar 2020"); check("and it was saved", w.all[2].updated, "2020-03-05T12:00:00Z") }
     ],
     claudesub: [
       function() { outside([{ text: "Work", notes: [{ text: "Ideas", notes: [{ text: "Deeper", notes: [{ text: "one", done: false }, { text: "no", done: true }] }, { text: "two", done: false }] }] }].concat(w.all)) },
@@ -206,8 +227,8 @@ ShellRoot {
       function() { w.cursor = 0; check("fits a folder", hintLines() <= 2, true) }, function() { w.cursor = 3; check("fits a note", hintLines() <= 2, true) },
       function() { w.cursor = 0; key(Qt.Key_Right) },
       function() { w.cursor = 1; key(Qt.Key_Space); w.undo(); key(Qt.Key_Space); w.cursor = 0 }, function() { check("fits a long note with a link, in a folder", hintLines() <= 2, true) },
-      function() { w.cursor = 1; check("fits a note in a folder", hintLines() <= 2, true) }, function() { w.cursor = 3; check("fits a folder in a folder", hintLines() <= 2, true) },
-      function() { w.focusInput(); check("fits typing in a folder", hintLines() <= 2, true); w.history = [] }, function() { w.focusList(); w.cursor = 1; check("fits a note in a folder with nothing to undo", hintLines() <= 2, true) },
+      function() { w.cursor = 2; check("fits a note in a folder", hintLines() <= 2, true) }, function() { w.cursor = 1; check("fits a folder in a folder", hintLines() <= 2, true) },
+      function() { w.focusInput(); check("fits typing in a folder", hintLines() <= 2, true); w.history = [] }, function() { w.focusList(); w.cursor = 2; check("fits a note in a folder with nothing to undo", hintLines() <= 2, true) },
       function() { w.cursor = 0; check("fits a long one there", hintLines() <= 2, true) }
     ],
     // The size must not change while the panel can be seen, or it flickers.

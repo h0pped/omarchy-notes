@@ -51,7 +51,7 @@ The panel opens in the typing line. Press `↓` for the list.
 |---|---|
 | `Enter` | Add the note (while typing) |
 | `Shift+Enter` | Add it and keep writing on a new line |
-| `Space` | Tick a note |
+| `Space` | Tick a note, or untick it |
 | `Shift+↑` / `Shift+↓` | Select several |
 | `→` / `←` | Open / leave a folder, or show all of a long note / fold it |
 | `/` | Search every folder (while typing, only on an empty line) |
@@ -70,6 +70,10 @@ The panel opens in the typing line. Press `↓` for the list.
 
 Letter keys work on Cyrillic layouts too: press the same key as in English.
 
+## Finished notes
+
+Open notes stay on top and finished ones at the end. A note you tick moves down to be the first of the finished ones, and the cursor stays where it was, on the next note. A note you untick goes to the top, below the folders. Ticking or unticking also sorts a list where the two were mixed.
+
 ## Folders in folders
 
 Folders can hold other folders, as deep as you like. The title shows where you are, `←` goes up one, and two folders can share a name as long as they aren't in the same place.
@@ -80,7 +84,7 @@ Sending, copying, counting and searching a folder take in the folders inside it.
 
 ## Several at once
 
-`Shift+↑` and `Shift+↓` select neighbouring notes and folders. `Super+C` then copies them as a bullet list, `C` sends exactly those to the coding agent (from a folder, what is unfinished), and `Space`, `M` and `X` tick, move and delete them all. `Esc` or a plain arrow lets go.
+`Shift+↑` and `Shift+↓` select neighbouring notes and folders. `Super+C` then copies them as a bullet list, `C` sends exactly those to the coding agent (from a folder, what is unfinished), `Space`, `M` and `X` tick, move and delete them all, and `Ctrl+↑` and `Ctrl+↓` reorder them together. `Esc` or a plain arrow lets go.
 
 ## Editing and undo
 

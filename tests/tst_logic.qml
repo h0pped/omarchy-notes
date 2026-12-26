@@ -38,7 +38,7 @@ TestCase {
     compare(logic.stamp(new Date(Date.UTC(2026, 11, 26, 14, 5, 0, 7))), at)
     compare(logic.add([dated], "b", at)[0].updated, at)
     compare(logic.rename([dated], 0, "b", at)[0].updated, at)
-    same(logic.toggle([dated, note("b")], 0, 1, at).map(function(n) { return n.updated }), [old, at])
+    same(logic.toggle([dated, note("b")], 0, 1, at).map(function(n) { return n.updated }), [at, old])
     compare(logic.transfer([folder("F"), dated], dated, "", "F")[0].notes[0].updated, old)
     verify(logic.rename([folder("F")], 0, "G", at)[0].updated === undefined)
   }
@@ -58,7 +58,7 @@ TestCase {
     var list = [folder("Work"), note("a"), note("b", true)], before = JSON.stringify(list)
     var moved = logic.transfer(list, note("b"), "", "Work")
     same(moved, [folder("Work", [note("b", true)]), note("a")])
-    same(texts(logic.transfer(moved, note("b"), "Work", "")), ["Work", "b", "a"])
+    same(texts(logic.transfer(moved, note("b"), "Work", "")), ["Work", "a", "b"])
     verify(logic.transfer(list, note("gone"), "", "Work") === null)
     verify(logic.transfer(list, note("a"), "", "Gone") === null)
     compare(JSON.stringify(list), before)
@@ -92,7 +92,7 @@ TestCase {
 
   function test_moves_folders() {
     var moved = logic.transferAll(nested, [folder("Ideas"), note("x")], "Work", "")
-    same(texts(moved), ["Ideas", "Work", "ideas", "x", "a"])
+    same(texts(moved), ["Ideas", "Work", "ideas", "a", "x"])
     same(moved[0].notes, nested[0].notes[0].notes)
     var up = logic.transfer(nested, folder("Deep"), "Work\nIdeas", "Work")
     same(texts(up[0].notes), ["Deep", "Ideas", "x"])
@@ -176,11 +176,21 @@ TestCase {
     compare(logic.copyText([note("a\nb"), folder("Work", [note("c\nd")]), folder("Empty")]), "- a\n  b\n- Work\n  - c\n    d\n- Empty")
   }
 
+  function test_finished_notes_go_last() {
+    var list = [folder("Work"), note("a"), note("b"), note("c"), note("x", true), note("y", true)]
+    same(texts(logic.toggle(list, 1, 1)), ["Work", "b", "c", "a", "x", "y"])
+    same(texts(logic.toggle(list, 1, 2)), ["Work", "c", "a", "b", "x", "y"])
+    same(texts(logic.toggle(list, 5, 5)), ["Work", "y", "a", "b", "c", "x"])
+    same(texts(logic.toggle(list, 4, 5)), ["Work", "x", "y", "a", "b", "c"])
+    same(texts(logic.toggle([note("x", true), note("a"), folder("Work"), note("b")], 1, 1)), ["Work", "b", "a", "x"])
+    same(texts(logic.toggle([note("a")], 0, 0)), ["a"])
+  }
+
   function test_ticks_and_moves_several() {
     var list = [folder("Work", [note("z")]), note("a", true), note("b"), note("c")]
-    same(logic.toggle(list, 0, 2), [list[0], note("a", true), note("b", true), note("c")])
+    same(logic.toggle(list, 0, 2), [list[0], note("c"), note("b", true), note("a", true)])
     same(logic.toggle([note("a", true), note("b", true)], 0, 1), [note("a"), note("b")])
-    same(logic.transferAll(list, [note("a"), note("b")], "", "Work"), [folder("Work", [note("a", true), note("b"), note("z")]), note("c")])
+    same(logic.transferAll(list, [note("a"), note("b")], "", "Work"), [folder("Work", [note("b"), note("z"), note("a", true)]), note("c")])
     verify(logic.transferAll(list, [note("a"), note("gone")], "", "Work") === null)
   }
 

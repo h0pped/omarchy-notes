@@ -58,6 +58,20 @@ CursorSurface {
   // The row with the cursor looks as selected as the others, plus its border.
   fill: current ? currentFill : Style.hoverFillFor(foreground, accent)
 
+  // The highlight is drawn here, as CursorSurface always fades its own. When a
+  // note changes rows its highlight has to be there with it, not trail behind.
+  property bool jumping: false
+  property alias shade: highlight.color
+  color: "transparent"
+  Rectangle {
+    id: highlight
+    z: -1
+    anchors.fill: parent
+    radius: row.radius
+    color: row.hasCursor ? row.fill : (row.current ? row.currentFill : "transparent")
+    Behavior on color { enabled: !row.jumping; ColorAnimation { duration: Style.duration(60) } }
+  }
+
   implicitHeight: Math.max(Style.spacing.popupRowHeight,
     (editing ? editor.implicitHeight : label.implicitHeight) + Style.space(10))
 
