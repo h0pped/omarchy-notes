@@ -21,7 +21,7 @@ CursorSurface {
   property int openNotes: 0
   // Picked up to go to another folder.
   property bool picked: false
-  // A search result: styled text with the words marked, and its folder's name
+  // A search result: styled text with the words marked, and the folder it is in
   // where the buttons would be.
   property bool result: false
   property string markup: ""
@@ -86,7 +86,7 @@ CursorSurface {
     anchors.left: parent.left
     anchors.leftMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
-    text: row.folder ? "󰉋" : (row.picked ? "󰉒" : (row.done ? "󰄵" : "󰄱"))
+    text: row.picked ? "󰉒" : (row.folder ? "󰉋" : (row.done ? "󰄵" : "󰄱"))
     color: row.foreground
     opacity: row.done ? 0.5 : 1
     font.family: row.fontFamily

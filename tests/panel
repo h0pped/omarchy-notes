@@ -48,6 +48,7 @@ case $suite in
   link | linkclick) opened="https://example.org/a?b=1&c=2" ;;
   claude) opened=$'Here\'s a note from my quick notes that I want you to implement:\n\nTry the new terminal font\n\nIf' ;;
   claudeselect) opened=$'Here are some notes from my quick notes that I want you to implement:\n\n- Water the plants\n- Set up the SSH key\n\nIf' ;;
+  claudesub) opened=$'Here are the notes from the "Work / Ideas" folder of my quick notes that I want you to implement:\n\n- Deeper\n  - one\n- two\n\nIf' ;;
   claudefolder) opened=$'Here are the notes from the "Lab ideas" folder of my quick notes that I want you to implement:\n\n- Habit tracker in the bar\n- Clipboard history with search\n- Pomodoro timer that dims the screen\n\nIf' ;;
   copysearch) want="Habit tracker in the bar" ;;
 esac

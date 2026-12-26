@@ -1,6 +1,6 @@
 # Omarchy Notes
 
-Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders. Made to be used from the keyboard.
+Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders inside folders. Made to be used from the keyboard.
 
 ## Screenshots
 
@@ -23,6 +23,7 @@ Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders. 
   </tr>
   <tr>
     <td valign="top" width="50%"><b>Several at once with Shift+↑↓</b><br><br><img src="screenshots/select.png" alt="Three notes selected in a folder"></td>
+    <td valign="top" width="50%"><b>Folders in folders</b><br><br><img src="screenshots/subfolders.png" alt="A folder opened inside another, with folders and notes in it"></td>
   </tr>
 </table>
 
@@ -53,8 +54,8 @@ The panel opens in the typing line. Press `↓` for the list.
 | `Shift+↑` / `Shift+↓` | Select several |
 | `→` / `←` | Open / leave a folder, or show all of a long note / fold it |
 | `/` | Search every folder (while typing, only on an empty line) |
-| `F`, or `Ctrl+F` while typing | New folder |
-| `M` | Pick up a note, then put it in the folder you go to |
+| `F`, or `Ctrl+F` while typing | New folder, inside the open one |
+| `M` | Pick up a note or folder, then put it in the folder you go to |
 | `C` | Send the note, or a folder's unfinished notes, to the default coding agent |
 | `O` | Open the note's link, the first if it has several; clicking opens any of them |
 | `Super+C`, or `Ctrl+C` | Copy the note, or all the notes in a folder |
@@ -67,6 +68,14 @@ The panel opens in the typing line. Press `↓` for the list.
 | `Esc` | Close |
 
 Letter keys work on Cyrillic layouts too: press the same key as in English.
+
+## Folders in folders
+
+Folders can hold other folders, as deep as you like. The title shows where you are, `←` goes up one, and two folders can share a name as long as they aren't in the same place.
+
+To move something, press `M` on it, go where it belongs and press `M` again: on a folder to put it in there, anywhere else to put it beside. So `M` `←` `M` moves it up one. Folders take along all they hold.
+
+Sending, copying, counting and searching a folder take in the folders inside it.
 
 ## Several at once
 

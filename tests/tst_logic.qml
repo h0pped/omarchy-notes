@@ -23,9 +23,9 @@ TestCase {
   }
 
   function test_refuses_anything_else() {
-    var bad = ["{", "{}", '[{"text":1}]', '[{"text":"F","notes":[{"text":"G","notes":[]}]}]',
+    var bad = ["{", "{}", '[{"text":1}]', '[{"text":"F","notes":[{"text":"G","notes":[]},{"text":"g","notes":[]}]}]',
       '[{"text":"F","notes":[]},{"text":"f","notes":[]}]', JSON.stringify(many(501)),
-      JSON.stringify([{ text: "F", notes: many(500) }]), JSON.stringify([{ text: "x".repeat(1001) }])]
+      JSON.stringify([{ text: "F", notes: many(500) }]), JSON.stringify([folder("F", [folder("G", many(499))])]), JSON.stringify([{ text: "x".repeat(1001) }])]
     bad.forEach(function(text) { verify(logic.parse(text) === null, text.slice(0, 60)) })
   }
 
@@ -35,12 +35,60 @@ TestCase {
 
   function test_moves_between_folders() {
     var list = [folder("Work"), note("a"), note("b", true)], before = JSON.stringify(list)
-    var moved = logic.transfer(list, "b", "", "Work")
+    var moved = logic.transfer(list, note("b"), "", "Work")
     same(moved, [folder("Work", [note("b", true)]), note("a")])
-    same(texts(logic.transfer(moved, "b", "Work", "")), ["Work", "b", "a"])
-    verify(logic.transfer(list, "gone", "", "Work") === null)
-    verify(logic.transfer(list, "a", "", "Gone") === null)
+    same(texts(logic.transfer(moved, note("b"), "Work", "")), ["Work", "b", "a"])
+    verify(logic.transfer(list, note("gone"), "", "Work") === null)
+    verify(logic.transfer(list, note("a"), "", "Gone") === null)
     compare(JSON.stringify(list), before)
+  }
+
+  // Work holds x and Ideas, which holds Deep and y.
+  readonly property var nested: [folder("Work", [folder("Ideas", [folder("Deep"), note("y")]), note("x", true)]), folder("ideas"), note("a")]
+
+  function test_reads_folders_in_folders() {
+    same(logic.parse(logic.serialize(nested)), nested)
+    compare(logic.parse('[{"text":"a\\nb","notes":[]}]')[0].text, "a b")
+    var deep = []; for (var i = 0; i < 500; i++) deep = [folder("F", deep)]
+    compare(logic.count(logic.parse(JSON.stringify(deep))), 500)
+    compare(logic.searchIndex(deep).length, 500)
+    compare(logic.count(nested), 7)
+    compare(logic.openCount(nested), 2)
+  }
+
+  function test_finds_and_changes_a_folder_by_path() {
+    same(texts(logic.level(nested, "Work\nIdeas")), ["Deep", "y"])
+    verify(logic.find(nested, "Work\nGone") === null)
+    verify(logic.find(nested, "Ideas\nDeep") === null)
+    var next = logic.withLevel(nested, "Work\nIdeas", [note("z")])
+    same(next, [folder("Work", [folder("Ideas", [note("z")]), note("x", true)]), folder("ideas"), note("a")])
+    same(logic.withLevel(nested, "Work\nGone", []), nested)
+    compare(logic.parentOf("a\nb\nc"), "a\nb")
+    compare(logic.parentOf("a"), "")
+    compare(logic.lastName("a\nb"), "b")
+    verify(logic.within("a\nb", "a") && logic.within("a", "a") && !logic.within("ab", "a"))
+  }
+
+  function test_moves_folders() {
+    var moved = logic.transferAll(nested, [folder("Ideas"), note("x")], "Work", "")
+    same(texts(moved), ["Ideas", "Work", "ideas", "x", "a"])
+    same(moved[0].notes, nested[0].notes[0].notes)
+    var up = logic.transfer(nested, folder("Deep"), "Work\nIdeas", "Work")
+    same(texts(up[0].notes), ["Deep", "Ideas", "x"])
+    compare(logic.refusal(nested, [folder("Ideas")], "Work", ""), "taken")
+    compare(logic.refusal(nested, [folder("Work")], "", "Work\nIdeas"), "inside")
+    compare(logic.refusal(nested, [folder("Work")], "", "Work"), "inside")
+    compare(logic.refusal(nested, [folder("Deep"), note("y")], "Work\nIdeas", ""), "")
+    compare(logic.refusal(nested, [note("Work")], "", "Work"), "")
+  }
+
+  function test_lists_folders_in_folders() {
+    compare(logic.copyText([nested[0]]), "- Ideas\n  - Deep\n  - y\n- x")
+    var text = logic.prompt([nested[0].notes[0]], "/f", "Work")
+    verify(text.indexOf('"Work / Ideas" folder of my quick notes that I want you to implement:\n\n- y\n\nIf') > 0, text)
+    verify(logic.prompt([nested[0]], "/f", "").indexOf(":\n\n- Ideas\n  - y\n\nIf") > 0)
+    compare(logic.prompt([folder("A", [folder("B", [folder("C"), note("n", true)])])], "/f", ""), "")
+    same(logic.search(logic.searchIndex(nested), "work ideas y").hits.map(function(h) { return [h.folder, h.index] }), [["Work\nIdeas", 1]])
   }
 
   function test_counts_and_renames() {
@@ -70,11 +118,11 @@ TestCase {
   }
 
   function test_prompts_with_a_note_or_a_folder() {
-    verify(logic.prompt([note("a\nb")], "/f").indexOf(":\n\na\nb\n\nIf you need") > 0)
-    var text = logic.prompt([folder("Lab", [note("a\nb"), note("no", true), note("c")])], "/f")
+    verify(logic.prompt([note("a\nb")], "/f", "").indexOf(":\n\na\nb\n\nIf you need") > 0)
+    var text = logic.prompt([folder("Lab", [note("a\nb"), note("no", true), note("c")])], "/f", "")
     verify(text.indexOf('"Lab" folder of my quick notes that I want you to implement:\n\n- a\n  b\n- c\n\nIf') > 0, text)
     var big = folder("Big", []); for (var i = 0; i < 100; i++) big.notes.push(note("x".repeat(900)))
-    text = logic.prompt([big], "/f")
+    text = logic.prompt([big], "/f", "")
     verify(text.length < 500 && text.indexOf("There are 100") > 0 && text.indexOf("read them from /f.") > 0, text)
   }
 
@@ -92,12 +140,12 @@ TestCase {
   }
 
   function test_prompts_with_a_selection() {
-    var text = logic.prompt([folder("Lab", [note("a"), note("no", true)]), folder("Empty"), note("b\n\nc", true)], "/f")
+    var text = logic.prompt([folder("Lab", [note("a"), note("no", true)]), folder("Empty"), note("b\n\nc", true)], "/f", "")
     verify(text.indexOf("some notes from my quick notes that I want you to implement:\n\n- Lab\n  - a\n- b\n\n  c\n\nIf") > 0, text)
-    compare(logic.prompt([folder("Empty")], "/f"), "")
-    compare(logic.prompt([folder("Empty"), folder("Done", [note("x", true)])], "/f"), "")
+    compare(logic.prompt([folder("Empty")], "/f", ""), "")
+    compare(logic.prompt([folder("Empty"), folder("Done", [note("x", true)])], "/f", ""), "")
     var many = []; for (var i = 0; i < 30; i++) many.push(note(i + " " + "x".repeat(900)))
-    text = logic.prompt(many, "/f")
+    text = logic.prompt(many, "/f", "")
     verify(text.length < 3000 && text.indexOf("read them from /f.") > 0 && text.indexOf("\n- 29 xxx") > 0, text)
   }
 
@@ -111,8 +159,8 @@ TestCase {
     var list = [folder("Work", [note("z")]), note("a", true), note("b"), note("c")]
     same(logic.toggle(list, 0, 2), [list[0], note("a", true), note("b", true), note("c")])
     same(logic.toggle([note("a", true), note("b", true)], 0, 1), [note("a"), note("b")])
-    same(logic.transferAll(list, ["a", "b"], "", "Work"), [folder("Work", [note("a", true), note("b"), note("z")]), note("c")])
-    verify(logic.transferAll(list, ["a", "gone"], "", "Work") === null)
+    same(logic.transferAll(list, [note("a"), note("b")], "", "Work"), [folder("Work", [note("a", true), note("b"), note("z")]), note("c")])
+    verify(logic.transferAll(list, [note("a"), note("gone")], "", "Work") === null)
   }
 
   readonly property var index: logic.searchIndex([

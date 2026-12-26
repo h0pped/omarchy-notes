@@ -19,16 +19,16 @@
   "error.read": "The notes file isn't valid, so it was left alone. Fix or move it: %1",
   "error.save": "Couldn't save to %1",
   "error.full": "The list is full. Delete some notes first.",
-  "back": "Back to all notes",
+  "back": "Back",
   "newFolder": "New folder",
   "placeholder.folder": "Name the folder and press Enter",
   "empty.folder": "This folder is empty",
   "confirm.folder": {
-    "one": "This folder holds %1 note. Delete again to remove both.",
-    "other": "This folder holds %1 notes. Delete again to remove them all."
+    "one": "There is %1 thing in this folder. Delete again to remove both.",
+    "other": "There are %1 things in this folder. Delete again to remove them all."
   },
-  "error.folderExists": "There's already a folder with that name.",
-  "error.noFolders": "Make a folder first: press F.",
+  "error.folderExists": "There's already a folder with that name here.",
+  "error.noFolders": "There's no folder to move it to. Press F to make one.",
   "error.moved": "That note or folder has changed, so nothing was moved.",
   "expand": "Show the whole note",
   "collapse": "Show less",
@@ -42,7 +42,7 @@
   },
   "title.action": "%1 → %2",
   "title.actionRtl": "%1 ← %2",
-  "moveNote": "Move note",
+  "moveNote": "Move",
   "copied": "Copied",
   "error.copy": "Couldn't copy that.",
   "hint.add": "Enter add",
@@ -65,7 +65,7 @@
   "hint.link": "O open link",
   "hint.list": "↓ list",
   "hint.move": "M move",
-  "hint.moving": "Go to a folder and press M to put the note there",
+  "hint.moving": "Go to a folder and press M to put it there",
   "hint.newLine": "Shift+Enter new line",
   "hint.open": "→ open",
   "hint.order": "Ctrl+↑↓ order",
@@ -89,7 +89,9 @@
     "other": "%1 selected"
   },
   "confirm.selection": {
-    "one": "There is %1 note in the selected folders. Delete again to remove everything selected.",
-    "other": "There are %1 notes in the selected folders. Delete again to remove everything selected."
-  }
+    "one": "There is %1 thing in the selected folders. Delete again to remove everything selected.",
+    "other": "There are %1 things in the selected folders. Delete again to remove everything selected."
+  },
+  "error.move.inside": "A folder can't go inside itself.",
+  "error.move.taken": "There's already a folder with that name there."
 }

@@ -25,7 +25,7 @@ Panel {
   readonly property var all: parsed || []
   readonly property int openNotes: logic.openCount(all)
 
-  // The open folder's name, "" at the top, and the entries listed there.
+  // The path of the open folder, "" at the top, and the entries listed there.
   property string folder: ""
   readonly property var notes: logic.level(all, folder)
   readonly property int doneNotes: logic.doneCount(notes)
@@ -47,7 +47,7 @@ Panel {
   property string saved: ""
   // True while the input line takes a new folder's name.
   property bool naming: false
-  // The notes picked up to go to another folder: { texts, from }.
+  // What was picked up to go to another folder: { entries, from }.
   property var moving: null
   // The folder that was asked about, deleted when asked for again.
   property string confirming: ""
@@ -90,7 +90,10 @@ Panel {
 
   onAllChanged: {
     if (store.text !== saved) history = []
-    if (folder !== "" && !logic.hasFolder(all, folder)) folder = ""
+    // Out to the nearest folder that is still there.
+    var there = folder
+    while (!logic.find(all, there)) there = logic.parentOf(there)
+    folder = there
   }
   onFolderChanged: { anchor = -1; expanded = false; firstPage() }
   onCursorChanged: {
@@ -141,11 +144,11 @@ Panel {
   function goTo(number) {
     var item = results.hits[number]
     if (!item) return
-    var name = logic.isFolder(item.entry) ? item.entry.text : item.folder
+    var path = logic.isFolder(item.entry) ? logic.join(item.folder, item.entry.text) : item.folder
     var row = logic.isFolder(item.entry) ? 0 : item.index
     endSearch()
     cursor = -1
-    folder = name
+    folder = path
     if (notes.length === 0) { focusInput(); return }
     cursor = row
     focusList()
@@ -211,7 +214,7 @@ Panel {
   }
 
   function startNaming() {
-    if (folder !== "" || !readable) return
+    if (!readable) return
     problem = ""
     naming = true
     focusInput()
@@ -220,18 +223,18 @@ Panel {
   function addFolder(text) {
     var name = logic.cleanName(text)
     if (name === "") return false
-    if (logic.hasFolder(all, name)) { problem = strings.t("error.folderExists"); return false }
+    if (logic.hasFolder(notes, name)) { problem = strings.t("error.folderExists"); return false }
     if (logic.count(all) >= logic.maxNotes) { problem = strings.t("error.full"); return false }
-    if (!saveAll(logic.addFolder(all, name))) return false
+    if (!save(logic.addFolder(notes, name))) return false
     naming = false
     return true
   }
 
   function enterFolder(index) {
-    if (folder !== "" || !logic.isFolder(notes[index])) return
+    if (!logic.isFolder(notes[index])) return
     naming = false
     problem = ""
-    folder = notes[index].text
+    folder = logic.join(folder, notes[index].text)
     cursor = -1
     if (notes.length > 0) focusList()
     else focusInput()
@@ -239,10 +242,11 @@ Panel {
 
   function leaveFolder() {
     if (folder === "") return
-    var index = logic.folderIndex(all, folder)
+    var name = logic.lastName(folder)
     editIndex = -1
     problem = ""
-    folder = ""
+    folder = logic.parentOf(folder)
+    var index = logic.folderIndex(notes, name)
     cursor = index
     focusList()
     view.show(index)
@@ -260,26 +264,40 @@ Panel {
     return notes[index] ? [notes[index]] : []
   }
 
-  // The first call picks up notes; the next puts them in the folder the cursor
-  // is on, or else in the open one. They stay where they were until then.
+  // The first call picks up what the cursor is on; the next puts it in the
+  // folder the cursor is on by then, or else in the open one. It stays where it
+  // was until then.
   function moveNote() {
     var entry = notes[cursor]
     if (!moving) {
-      var texts = targets(cursor).filter(function(n) { return !logic.isFolder(n) }).map(function(n) { return n.text })
-      if (texts.length === 0) return
-      if (!all.some(logic.isFolder)) { problem = strings.t("error.noFolders"); return }
+      var picked = targets(cursor)
+      if (picked.length === 0) return
+      if (folder === "" && !all.some(function(n) { return logic.isFolder(n) && picked.indexOf(n) < 0 })) {
+        problem = strings.t("error.noFolders")
+        return
+      }
       problem = ""
-      moving = { texts: texts, from: folder }
+      moving = { entries: picked, from: folder }
       anchor = -1
       return
     }
-    var to = logic.isFolder(entry) ? entry.text : folder
-    var picked = moving
+    var from = moving.from, to = folder
+    // On the folder it came out of, or on what was picked up, M means here: that
+    // is where the cursor is after going up.
+    if (logic.isFolder(entry) && !isPicked(entry) && !logic.within(from, logic.join(folder, entry.text)))
+      to = logic.join(folder, entry.text)
+    if (to === from) { moving = null; return }
+    // Still picked up after this, to go somewhere else.
+    var refusal = logic.refusal(all, moving.entries, from, to)
+    if (refusal !== "") { problem = strings.t("error.move." + refusal); return }
+    var next = logic.transferAll(all, moving.entries, from, to)
     moving = null
-    if (to === picked.from) return
-    var next = logic.transferAll(all, picked.texts, picked.from, to)
     if (next) saveAll(next)
     else problem = strings.t("error.moved")
+  }
+
+  function isPicked(entry) {
+    return !!moving && moving.from === folder && moving.entries.some(function(n) { return logic.same(n, entry) })
   }
 
   function toggleDone(index) {
@@ -306,7 +324,7 @@ Panel {
     var named = logic.isFolder(notes[index])
     var value = named ? logic.cleanName(text) : logic.clean(text)
     if (value === "" || value === notes[index].text) return
-    var taken = named ? logic.folderIndex(all, value) : -1
+    var taken = named ? logic.folderIndex(notes, value) : -1
     if (taken >= 0 && taken !== index) { problem = strings.t("error.folderExists"); return }
     save(logic.rename(notes, index, value))
   }
@@ -370,7 +388,7 @@ Panel {
   function sendToClaude(index) {
     var entries = targets(index)
     if (entries.length === 0) return
-    var prompt = logic.prompt(entries, filePath)
+    var prompt = logic.prompt(entries, filePath, folder)
     if (prompt === "") { problem = strings.t("error.nothingOpen"); return }
     Quickshell.execDetached(["omarchy-agent-prompt", prompt])
     close()
@@ -581,13 +599,13 @@ Panel {
         if (root.searching) return ["choose", "goTo", "escBack"]
         if (root.naming) return ["create", "cancel"]
         if (root.moving) return ["moving", "cancel"]
-        if (root.typing) return ["add", "addLonger", "search", "list"].concat(top ? ["ctrlFolder"] : ["back"], ["close"])
+        if (root.typing) return ["add", "addLonger", "search", "list"].concat(top ? [] : ["back"], ["ctrlFolder", "close"])
         if (root.selecting) return ["copyList", "claude", "done", "move", "delete", "deselect"]
-        if (logic.isFolder(selected)) return ["open", "claude", "copy", "rename", "delete"].concat(undoing(), ["select", "order", "folder", "search"])
+        if (logic.isFolder(selected)) return (top ? [] : ["back"]).concat(["open", "claude", "copy", "rename", "move", "delete", "select"], undoing(), ["folder"], top ? ["search"] : [])
         var linked = !!selected && logic.links(selected.text).length > 0
         return (top ? [] : ["back"]).concat(hasMore ? ["read"] : [], linked ? ["link"] : [],
           ["done", "claude", "copy", "edit", "move", "delete"], hasMore || linked ? [] : ["select"], undoing(), root.doneNotes > 0 ? ["clear"] : [],
-          hasMore || linked || root.history.length > 0 || root.doneNotes > 0 ? [] : ["order"], top && !(hasMore && linked) ? ["folder"] : [])
+          hasMore || linked || root.history.length > 0 || root.doneNotes > 0 ? [] : ["order"], (top || root.history.length === 0) && !(hasMore && linked) ? ["folder"] : [])
       }
       function undoing() { return root.history.length > 0 ? ["undo"] : [] }
 
@@ -661,11 +679,12 @@ Panel {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - tools.width - counter.implicitWidth
               - (backButton.visible ? backButton.width : 0) - Style.space(30))
-            elide: Text.ElideRight
+            // The open folder's own name comes last, so it is what stays.
+            elide: root.folder === "" ? Text.ElideRight : Text.ElideLeft
             // What is being done follows the place it is done in.
             readonly property string action: root.searching ? "search"
               : (root.naming ? "newFolder" : (root.moving ? "moveNote" : ""))
-            readonly property string place: root.folder === "" || root.searching ? strings.t("title") : root.folder
+            readonly property string place: root.folder === "" || root.searching ? strings.t("title") : logic.shownPath(root.folder)
             text: action === "" ? place
               : strings.t(Commons.I18n.rightToLeft ? "title.actionRtl" : "title.action").arg(place).arg(strings.t(action))
             color: root.foreground
@@ -710,7 +729,7 @@ Panel {
               onClicked: root.startSearch()
             }
             PanelActionButton {
-              visible: root.folder === "" && root.readable && !root.searching
+              visible: root.readable && !root.searching
               iconText: "󰉗"
               tooltipText: strings.t("newFolder")
               foreground: root.foreground
@@ -852,7 +871,7 @@ Panel {
                 note: root.notes[index] || ({ text: "", done: false })
                 folder: logic.isFolder(note)
                 openNotes: folder ? logic.openCount(note.notes) : 0
-                picked: !!root.moving && !folder && root.moving.from === root.folder && root.moving.texts.indexOf(note.text) >= 0
+                picked: root.isPicked(note)
                 hasCursor: root.cursor === index
                 current: root.selecting && index >= root.firstSelected && index <= root.lastSelected
                 editing: root.editIndex === index
@@ -903,7 +922,7 @@ Panel {
                 result: true
                 note: found ? found.entry : ({ text: "", done: false })
                 markup: found ? logic.marked(found, root.query, String(root.foreground)) : ""
-                place: found ? found.folder : ""
+                place: found ? logic.lastName(found.folder) : ""
                 folder: logic.isFolder(note)
                 openNotes: folder ? logic.openCount(note.notes) : 0
                 hasCursor: root.hit === index

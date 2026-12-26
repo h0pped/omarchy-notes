@@ -4,9 +4,9 @@ QtObject {
   // Pure list operations. Each returns a new array and leaves its input alone.
   //
   // The file is one list. An entry is a note, { text, done }, or a folder,
-  // { text, notes: [note, ...] }. Folders hold notes only, never other folders,
-  // and their names are unique, so a name is enough to say which one is open.
-  // "" stands for the top of the list.
+  // { text, notes: [entry, ...] }, which can hold other folders. No two folders
+  // in the same place share a name, so the names on the way to one tell which it
+  // is. A path is those names with line breaks between; "" is the top of the list.
 
   readonly property int maxNotes: 500
   readonly property int maxLength: 1000
@@ -23,20 +23,20 @@ QtObject {
     if (String(text || "").trim() === "") return []
     var data
     try { data = JSON.parse(text) } catch (e) { return null }
-    var entries = parseList(data, true)
+    var entries = parseList(data)
     return entries && count(entries) <= maxNotes ? entries : null
   }
 
-  function parseList(data, foldersAllowed) {
+  function parseList(data) {
     if (!Array.isArray(data) || data.length > maxNotes) return null
     var entries = []
     for (var i = 0; i < data.length; i++) {
       var n = data[i]
       if (!n || typeof n.text !== "string" || n.text.length > maxLength) return null
       if (n.notes === undefined) { entries.push({ text: n.text, done: n.done === true }); continue }
-      var inside = foldersAllowed ? parseList(n.notes, false) : null
-      if (!inside || n.text === "" || n.text.length > maxName || hasFolder(entries, n.text)) return null
-      entries.push({ text: n.text, notes: inside })
+      var inside = parseList(n.notes), name = n.text.replace(/\n/g, " ")
+      if (!inside || name === "" || name.length > maxName || hasFolder(entries, name)) return null
+      entries.push({ text: name, notes: inside })
     }
     return entries
   }
@@ -61,7 +61,7 @@ QtObject {
 
   // Everything in the list, folders and what they hold included.
   function count(entries) {
-    return entries.reduce(function(sum, n) { return sum + 1 + (isFolder(n) ? n.notes.length : 0) }, 0)
+    return entries.reduce(function(sum, n) { return sum + 1 + (isFolder(n) ? count(n.notes) : 0) }, 0)
   }
 
   function openCount(entries) {
@@ -74,44 +74,63 @@ QtObject {
     return entries.filter(function(n) { return !isFolder(n) && n.done }).length
   }
 
-  // The list one folder holds, or the whole list for "".
-  function level(entries, folder) {
-    if (folder === "") return entries
-    var index = folderIndex(entries, folder)
-    return index < 0 ? [] : entries[index].notes
+  function join(path, name) { return path === "" ? name : path + "\n" + name }
+  function parentOf(path) { return path.slice(0, Math.max(0, path.lastIndexOf("\n"))) }
+  function lastName(path) { return path.slice(path.lastIndexOf("\n") + 1) }
+  function shownPath(path) { return path.replace(/\n/g, " / ") }
+  // Whether a path is this folder or somewhere inside it.
+  function within(path, folder) { return path === folder || path.indexOf(folder + "\n") === 0 }
+
+  // The list a folder holds, the whole list for "", or null when it is gone.
+  function find(entries, path) {
+    if (path === "") return entries
+    var names = path.split("\n")
+    for (var i = 0; i < names.length; i++) {
+      var index = folderIndex(entries, names[i])
+      if (index < 0) return null
+      entries = entries[index].notes
+    }
+    return entries
   }
 
-  function withLevel(entries, folder, list) {
-    if (folder === "") return list
-    return replace(entries, folderIndex(entries, folder), { text: folder, notes: list })
+  function level(entries, path) { return find(entries, path) || [] }
+
+  // Everything, with another list in one folder.
+  function withLevel(entries, path, list) {
+    if (path === "") return list
+    var cut = path.indexOf("\n"), index = folderIndex(entries, cut < 0 ? path : path.slice(0, cut))
+    if (index < 0) return entries
+    var rest = cut < 0 ? "" : path.slice(cut + 1)
+    return replace(entries, index, { text: entries[index].text, notes: withLevel(entries[index].notes, rest, list) })
   }
 
-  function openNotes(folder) { return folder.notes.filter(function(n) { return !n.done }) }
+  function unfinished(entries) { return entries.filter(function(n) { return !n.done }) }
 
-  // Entries as a bullet list, a folder's notes below its name. For Claude a
+  // Entries as a bullet list, what a folder holds below its name. For Claude a
   // folder gives only what is unfinished, and nothing when that is nothing.
-  function bullets(entries, unfinished) {
+  function bullets(entries, openOnly) {
     return entries.map(function(n) {
       var line = "- " + n.text.replace(/\n(?=[^\n])/g, "\n  ")
       if (!isFolder(n)) return line
-      var inside = unfinished ? openNotes(n) : n.notes
-      if (inside.length === 0) return unfinished ? "" : line
-      return line + "\n" + bullets(inside).replace(/^(?=[^\n])/gm, "  ")
+      var inside = bullets(openOnly ? unfinished(n.notes) : n.notes, openOnly)
+      if (inside === "") return openOnly ? "" : line
+      return line + "\n" + inside.replace(/^(?=[^\n])/gm, "  ")
     }).filter(function(line) { return line !== "" }).join("\n")
   }
 
   // What "Send to Claude" starts the new session with: a note, what is
   // unfinished in a folder, or everything selected. "" when that is nothing. A
-  // program can only be given so much text, so past that it says where to look.
-  function prompt(entries, path) {
+  // program can only be given so much text, so past that it says where to look:
+  // in this file. The folder is where the entries are.
+  function prompt(entries, file, folder) {
     var first = entries[0], start = "", list = ""
     if (entries.length === 1 && isFolder(first)) {
-      var name = 'the "' + first.text + '" folder of my quick notes'
-      list = bullets(openNotes(first))
+      var name = 'the "' + shownPath(join(folder, first.text)) + '" folder of my quick notes'
+      list = bullets(unfinished(first.notes), true)
       start = list.length <= maxPrompt
         ? "Here are the notes from " + name + " that I want you to implement:\n\n" + list
-        : "I want you to implement the unfinished notes from " + name + ". There are " + openNotes(first).length
-          + ", too many to put here, so read them from " + path + "."
+        : "I want you to implement the unfinished notes from " + name + ". There are " + openCount(first.notes)
+          + ", too many to put here, so read them from " + file + "."
     } else if (entries.length === 1) {
       list = first.text
       start = "Here's a note from my quick notes that I want you to implement:\n\n" + list
@@ -119,7 +138,7 @@ QtObject {
       list = bullets(entries, true)
       start = "Here are some notes from my quick notes that I want you to implement"
         + (list.length <= maxPrompt ? ":\n\n" + list
-          : ". They are too long to put here, so read them from " + path + ". They start like this:\n\n"
+          : ". They are too long to put here, so read them from " + file + ". They start like this:\n\n"
             + entries.map(function(n) { return "- " + n.text.replace(/\s+/g, " ").slice(0, 60) + (isFolder(n) ? " (a folder: its unfinished notes)" : "") }).join("\n"))
     }
     if (list === "") return ""
@@ -133,16 +152,16 @@ QtObject {
     return isFolder(entries[0]) ? bullets(entries[0].notes) : entries[0].text
   }
 
-  // New notes go first, but below the folders kept at the top.
-  function add(list, text) {
+  // New entries go first, but notes below the folders kept at the top.
+  function put(list, entry) {
     var at = 0
-    while (at < list.length && isFolder(list[at])) at++
-    var next = list.slice()
-    next.splice(at, 0, { text: text, done: false })
-    return next
+    while (!isFolder(entry) && at < list.length && isFolder(list[at])) at++
+    return list.slice(0, at).concat([entry], list.slice(at))
   }
 
-  function addFolder(entries, name) { return [{ text: name, notes: [] }].concat(entries) }
+  function add(list, text) { return put(list, { text: text, done: false }) }
+
+  function addFolder(list, name) { return put(list, { text: name, notes: [] }) }
 
   function replace(list, index, entry) {
     return list.map(function(n, i) { return i === index ? entry : n })
@@ -165,23 +184,29 @@ QtObject {
     return next
   }
 
-  // Moves the notes with these texts from one folder to another, in the same
-  // order, or returns null when one of them or either folder is gone.
-  function transferAll(entries, texts, from, to) {
-    return texts.reduceRight(function(next, text) { return next && transfer(next, text, from, to) }, entries)
+  // Why entries can't go from one folder to another: "inside" when a folder
+  // would end up in itself, "taken" when there is one with its name, else "".
+  function refusal(entries, moved, from, to) {
+    var folders = moved.filter(isFolder), target = level(entries, to)
+    if (folders.some(function(n) { return within(to, join(from, n.text)) })) return "inside"
+    return folders.some(function(n) { return hasFolder(target, n.text) }) ? "taken" : ""
   }
 
-  function transfer(entries, text, from, to) {
-    if ((from !== "" && !hasFolder(entries, from)) || (to !== "" && !hasFolder(entries, to))) return null
-    var source = level(entries, from), index = -1
-    for (var i = 0; i < source.length && index < 0; i++)
-      if (!isFolder(source[i]) && source[i].text === text) index = i
+  // Moves entries from one folder to another, in the same order, or returns
+  // null when one of them or either folder is gone. Folders go to the very top.
+  function transferAll(entries, moved, from, to) {
+    return moved.reduceRight(function(next, entry) { return next && transfer(next, entry, from, to) }, entries)
+  }
+
+  function same(a, b) { return a.text === b.text && isFolder(a) === isFolder(b) }
+
+  function transfer(entries, entry, from, to) {
+    var source = find(entries, from)
+    if (!source || !find(entries, to)) return null
+    var index = source.findIndex(function(n) { return same(n, entry) })
     if (index < 0) return null
     var next = withLevel(entries, from, source.filter(function(n, i) { return i !== index }))
-    var target = level(next, to), at = add(target, "").findIndex(function(n) { return !isFolder(n) })
-    var list = target.slice()
-    list.splice(at, 0, source[index])
-    return withLevel(next, to, list)
+    return withLevel(next, to, put(level(next, to), source[index]))
   }
 
   // --- Links ----------------------------------------------------------------
@@ -244,13 +269,14 @@ QtObject {
   // Everything that can be found, folded once so that typing only compares.
   function searchIndex(entries) {
     var items = []
-    function put(entry, folder, index) {
-      items.push({ entry: entry, folder: folder, index: index, text: fold(entry.text), place: fold(folder) })
+    function collect(list, folder) {
+      var place = fold(folder)
+      list.forEach(function(n, i) {
+        items.push({ entry: n, folder: folder, index: i, text: fold(n.text), place: place })
+        if (isFolder(n)) collect(n.notes, join(folder, n.text))
+      })
     }
-    entries.forEach(function(n, i) {
-      put(n, "", i)
-      if (isFolder(n)) n.notes.forEach(function(inner, j) { put(inner, n.text, j) })
-    })
+    collect(entries, "")
     return items
   }
 
@@ -265,8 +291,8 @@ QtObject {
     return 2
   }
 
-  // { hits, total }: the entries holding every word, in the text or the name of
-  // their folder. Best first, finished notes after open ones, else in list order.
+  // { hits, total }: the entries holding every word, in the text or the names of
+  // the folders around it. Best first, finished notes after open ones, else in list order.
   function search(index, query) {
     var wanted = words(query), found = []
     if (wanted.length === 0) return { hits: [], total: 0 }

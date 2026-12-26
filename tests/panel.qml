@@ -167,18 +167,41 @@ ShellRoot {
         type("u"); check("each was one change", JSON.stringify(w.all) === before, true)
       }
     ],
+    subfolders: [
+      function() { w.focusList(); w.cursor = 0; key(Qt.Key_Right); type("f"); check("F works in a folder", w.naming, true); type("Later"); key(Qt.Key_Return) },
+      function() { check("the folder is made there", [names()[0], w.all.length], ["Later", 6]); key(Qt.Key_Down); key(Qt.Key_Right); check("right goes deeper", w.folder, "Lab ideas\nLater"); type("Deep note"); key(Qt.Key_Return) },
+      function() { type("/later deep"); key(Qt.Key_Escape); key(Qt.Key_F, Qt.ControlModifier); type("lab ideas"); key(Qt.Key_Return); check("the same name fits elsewhere", names(), ["lab ideas", "Deep note"])
+        key(Qt.Key_F, Qt.ControlModifier); type("LAB IDEAS"); key(Qt.Key_Return); check("but not twice in one place", [w.naming, w.problem !== ""], [true, true]); w.view.input.clear(); key(Qt.Key_Escape) },
+      function() { key(Qt.Key_Left); check("left goes up one", [w.folder, w.cursor], ["Lab ideas", 0]); check("the count takes in what is deeper", rows()[0].openNotes, 1)
+        key(Qt.Key_Left); check("and up again", [w.folder, w.cursor], ["", 0]); type("/deep"); key(Qt.Key_Return); check("search goes all the way in", [w.folder, w.cursor], ["Lab ideas\nLater", 1]) },
+      // The note goes up with M on the folder it was in, though all beside that is folders.
+      function() { type("m"); key(Qt.Key_Left); type("m"); check("M after going up puts it there", [w.folder, names()[1], w.moving], ["Lab ideas", "Deep note", null]); type("u"); check("U puts it back in", [w.folder, names().indexOf("Deep note"), w.notes[0].notes.length], ["Lab ideas", -1, 2]) },
+      function() { w.cursor = 0; type("m"); check("a folder is picked up", [rows()[0].picked, rows()[1].picked], [true, false]); key(Qt.Key_Right); type("m")
+        w.focusList(); check("a folder can't go in itself", [!!w.moving, w.problem !== ""], [true, true]); key(Qt.Key_Left); key(Qt.Key_Left); w.cursor = 1; type("m")
+        check("M moves it with all it holds", w.all[1].notes[0], { text: "Later", notes: [{ text: "lab ideas", notes: [] }, { text: "Deep note", done: false }] }) },
+      function() { w.cursor = 1; key(Qt.Key_Right); w.cursor = 0; key(Qt.Key_Right); w.focusList(); w.cursor = 0; type("m"); key(Qt.Key_Left); key(Qt.Key_Left); type("m"); check("not where its name is taken", [w.problem !== "", w.all.length], [true, 6]); key(Qt.Key_Escape) },
+      function() { w.cursor = 1; key(Qt.Key_Right); w.cursor = 0; type("e") }, function() { type("Soon"); key(Qt.Key_Return); check("E renames", w.all[1].notes[0].text, "Soon"); type("x"); check("X asks", names()[0], "Soon"); type("x"); check("X deletes", names(), ["Coffee beans", "Oat milk"]); type("u") },
+      function() { w.cursor = 0; key(Qt.Key_Right); outside(w.all.map(function(n) { return n.text === "Groceries" ? { text: n.text, notes: n.notes.slice(1) } : n })) },
+      function() { check("when it is deleted elsewhere, the one around it opens", w.folder, "Groceries") }
+    ],
+    claudesub: [
+      function() { outside([{ text: "Work", notes: [{ text: "Ideas", notes: [{ text: "Deeper", notes: [{ text: "one", done: false }, { text: "no", done: true }] }, { text: "two", done: false }] }] }].concat(w.all)) },
+      function() { w.focusList(); w.cursor = 0; key(Qt.Key_Right); type("c"); check("C closes the panel", w.opened, false) }
+    ],
     copyselect: [ function() { w.focusList(); w.cursor = 1; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_C, Qt.ControlModifier) }, function() { check("it stays selected", w.selecting, true) } ],
     claudeselect: [ function() { w.focusList(); w.cursor = 5; key(Qt.Key_Up, Qt.ShiftModifier); type("c"); check("C closes the panel", w.opened, false) } ],
     // The most hints there can be, in every place.
     hints: [
       function() { w.focusList(); w.cursor = 2 }, function() { check("fits before any change", hintLines() <= 2, true); type("d") },
       function() { check("fits with only undo", hintLines() <= 2, true); type("u") },
-      function() { outside([{ text: "Lab", notes: [{ text: "x ".repeat(300) + "https://a.org", done: false }, { text: "short", done: false }, { text: "b", done: true }] }].concat(w.all)) },
+      function() { outside([{ text: "Lab", notes: [{ text: "x ".repeat(300) + "https://a.org", done: false }, { text: "short", done: false }, { text: "b", done: true }, { text: "In here", notes: [{ text: "c", done: true }, { text: "d", done: false }] }] }].concat(w.all)) },
       function() { w.focusList(); w.cursor = 1; w.reorder(1); check("fits typing", hintLines() <= 2, true) },
       function() { w.cursor = 0; check("fits a folder", hintLines() <= 2, true) }, function() { w.cursor = 3; check("fits a note", hintLines() <= 2, true) },
       function() { w.cursor = 0; key(Qt.Key_Right) },
       function() { w.cursor = 1; key(Qt.Key_Space); w.undo(); key(Qt.Key_Space); w.cursor = 0 }, function() { check("fits a long note with a link, in a folder", hintLines() <= 2, true) },
-      function() { w.cursor = 1; check("fits a note in a folder", hintLines() <= 2, true) }, function() { w.focusInput(); check("fits typing in a folder", hintLines() <= 2, true) }
+      function() { w.cursor = 1; check("fits a note in a folder", hintLines() <= 2, true) }, function() { w.cursor = 3; check("fits a folder in a folder", hintLines() <= 2, true) },
+      function() { w.focusInput(); check("fits typing in a folder", hintLines() <= 2, true); w.history = [] }, function() { w.focusList(); w.cursor = 1; check("fits a note in a folder with nothing to undo", hintLines() <= 2, true) },
+      function() { w.cursor = 0; check("fits a long one there", hintLines() <= 2, true) }
     ],
     // The size must not change while the panel can be seen, or it flickers.
     steady: [
@@ -223,7 +246,9 @@ ShellRoot {
       function() { w.cursor = 0; key(Qt.Key_Right) }, function() { shot("link") },
       function() { type("e"); key(Qt.Key_Return, Qt.ShiftModifier); type("  - lifetimes") }, function() { shot("edit") },
       function() { key(Qt.Key_Escape); key(Qt.Key_Left); w.cursor = 1; key(Qt.Key_Right) },
-      function() { w.cursor = 0; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Down, Qt.ShiftModifier) }, function() { shot("select") }
+      function() { w.cursor = 0; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Down, Qt.ShiftModifier) }, function() { shot("select") },
+      function() { outside([{ text: "Travel", notes: [{ text: "Lisbon", notes: [{ text: "Food", notes: [{ text: "Pastel de nata", done: false }, { text: "Time Out Market", done: false }] }, { text: "Places", notes: [{ text: "Belém Tower", done: false }] }, { text: "Book the flights", done: false }, { text: "Learn to say thank you", done: true }] }] }].concat(w.all)); w.open() },
+      function() { w.focusList(); w.cursor = 0; key(Qt.Key_Right) }, function() { key(Qt.Key_Right) }, function() { shot("subfolders") }
     ]
   })
 
