@@ -1,0 +1,43 @@
+{
+  "title": "Notes",
+  "tooltip.empty": "Notes",
+  "tooltip.open": {
+    "one": "%1 open note",
+    "other": "%1 open notes"
+  },
+  "count.open": {
+    "one": "%1 open",
+    "other": "%1 open"
+  },
+  "placeholder": "Write a note and press Enter",
+  "empty": "Nothing here yet",
+  "send": "Send to Claude",
+  "edit": "Edit",
+  "delete": "Delete",
+  "undo": "Undo delete",
+  "clearDone": "Delete finished notes",
+  "hints.input": "Enter add · ↓ list · Ctrl+F new folder · Esc close",
+  "hints.list": "→ read all · Space done · C Claude · E edit · M to folder · X delete · U undo · Ctrl+↑↓ move · F new folder · N new",
+  "hints.edit": "Enter save · Esc cancel",
+  "error.read": "The notes file isn't valid, so it was left alone. Fix or move it: %1",
+  "error.save": "Couldn't save to %1",
+  "error.full": "The list is full. Delete some notes first.",
+  "back": "Back to all notes",
+  "newFolder": "New folder",
+  "placeholder.folder": "Name the folder and press Enter",
+  "empty.folder": "This folder is empty",
+  "confirm.folder": {
+    "one": "This folder holds %1 note. Delete again to remove both.",
+    "other": "This folder holds %1 notes. Delete again to remove them all."
+  },
+  "hints.inputInFolder": "Enter add · ↓ list · ← back · Esc close",
+  "hints.naming": "Enter create · Esc cancel",
+  "hints.moving": "Go to a folder and press M to put the note there · Esc cancel",
+  "hints.folder": "→ open · E rename · X delete · U undo · Ctrl+↑↓ move · F new folder",
+  "hints.listInFolder": "← back · → read all · Space done · C Claude · E edit · M to folder · X delete · U undo · Ctrl+↑↓ move · N new",
+  "error.folderExists": "There's already a folder with that name.",
+  "error.noFolders": "Make a folder first: press F.",
+  "error.moved": "That note or folder has changed, so nothing was moved.",
+  "expand": "Show the whole note",
+  "collapse": "Show less"
+}

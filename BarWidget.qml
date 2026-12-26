@@ -1,0 +1,572 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
+
+// A bar button that opens a keyboard-driven list of notes. The file is the
+// only copy: every change is written, then read back, so the panel shows what
+// is really saved and the bars on other monitors agree.
+Panel {
+  id: root
+  moduleName: "h0pped.notes"
+  ipcTarget: "h0pped.notes"
+
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
+
+  readonly property string filePath:
+    (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/quick-notes/notes.json"
+
+  readonly property var parsed: Model.parse(store.text)
+  readonly property bool readable: parsed !== null
+  readonly property var all: parsed || []
+  readonly property int openNotes: Model.openCount(all)
+
+  // The open folder's name, "" at the top, and the entries listed there.
+  property string folder: ""
+  readonly property var notes: Model.level(all, folder)
+  readonly property int doneNotes: Model.doneCount(notes)
+
+  // The row the keyboard is on; -1 is the input line.
+  property int cursor: -1
+  property int editIndex: -1
+  property string editOriginal: ""
+  property var removed: []
+  property string removedFrom: ""
+  // True while the input line takes a new folder's name.
+  property bool naming: false
+  // The note picked up to go to another folder: { text, from }.
+  property var moving: null
+  // The folder that was asked about, deleted when asked for again.
+  property string confirming: ""
+  // Whether the row the cursor is on shows its whole text.
+  property bool expanded: false
+  // Where the pointer last was in the window; null until it is seen.
+  property var pointer: null
+  property string problem: ""
+
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property Item view: panel.loadedContent
+
+  onAllChanged: if (folder !== "" && !Model.hasFolder(all, folder)) folder = ""
+  onFolderChanged: expanded = false
+  onCursorChanged: {
+    expanded = false
+    if (confirming !== "") { confirming = ""; problem = "" }
+  }
+  onNotesChanged: {
+    if (cursor >= notes.length) cursor = notes.length - 1
+    if (editIndex >= 0 && (!notes[editIndex] || notes[editIndex].text !== editOriginal)) editIndex = -1
+    if (opened && notes.length === 0) focusInput()
+  }
+
+  function open() {
+    store.reread()
+    folder = ""
+    cursor = -1
+    pointer = null
+    problem = ""
+    controller.show()
+  }
+
+  function close() {
+    editIndex = -1
+    naming = false
+    moving = null
+    controller.hide()
+  }
+
+  // Saves the open folder's list, or with saveAll the whole file.
+  function save(next) { return saveAll(Model.withLevel(all, folder, next)) }
+
+  function saveAll(next) {
+    if (!readable) return false
+    problem = ""
+    writer.setText(Model.serialize(next))
+    if (problem !== "") return false
+    var peers = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
+    for (var i = 0; i < peers.length; i++)
+      if (peers[i] && peers[i] !== root && typeof peers[i].reread === "function") peers[i].reread()
+    reread()
+    return true
+  }
+
+  function reread() { store.reread() }
+
+  function add(text) {
+    var value = Model.clean(text)
+    if (value === "") return false
+    if (Model.count(all) >= Model.MAX_NOTES) { problem = strings.t("error.full"); return false }
+    return save(Model.add(notes, value))
+  }
+
+  function startNaming() {
+    if (folder !== "" || !readable) return
+    problem = ""
+    naming = true
+    focusInput()
+  }
+
+  function addFolder(text) {
+    var name = Model.cleanName(text)
+    if (name === "") return false
+    if (Model.hasFolder(all, name)) { problem = strings.t("error.folderExists"); return false }
+    if (Model.count(all) >= Model.MAX_NOTES) { problem = strings.t("error.full"); return false }
+    if (!saveAll(Model.addFolder(all, name))) return false
+    naming = false
+    return true
+  }
+
+  function enterFolder(index) {
+    if (folder !== "" || !Model.isFolder(notes[index])) return
+    naming = false
+    problem = ""
+    folder = notes[index].text
+    cursor = -1
+    if (notes.length > 0) focusList()
+    else focusInput()
+  }
+
+  function leaveFolder() {
+    if (folder === "") return
+    var index = Model.folderIndex(all, folder)
+    editIndex = -1
+    problem = ""
+    folder = ""
+    cursor = index
+    focusList()
+  }
+
+  // Opens a folder, ticks a note.
+  function activate(index) {
+    if (Model.isFolder(notes[index])) enterFolder(index)
+    else toggleDone(index)
+  }
+
+  // The first call picks a note up; the next puts it in the folder the cursor
+  // is on, or else in the open one. It stays where it was until then.
+  function moveNote() {
+    var entry = notes[cursor]
+    if (!moving) {
+      if (!entry || Model.isFolder(entry)) return
+      if (!all.some(Model.isFolder)) { problem = strings.t("error.noFolders"); return }
+      problem = ""
+      moving = { text: entry.text, from: folder }
+      return
+    }
+    var to = Model.isFolder(entry) ? entry.text : folder
+    var note = moving
+    moving = null
+    if (to === note.from) return
+    var next = Model.transfer(all, note.text, note.from, to)
+    if (next) saveAll(next)
+    else problem = strings.t("error.moved")
+  }
+
+  function toggleDone(index) {
+    if (notes[index] && !Model.isFolder(notes[index])) save(Model.toggle(notes, index))
+  }
+
+  function startEdit(index) {
+    if (!notes[index]) return
+    cursor = index
+    editOriginal = notes[index].text
+    editIndex = index
+  }
+
+  function endEdit(text) {
+    var index = editIndex
+    editIndex = -1
+    if (view) view.forceActiveFocus()
+    if (index < 0 || !notes[index]) return
+    var named = Model.isFolder(notes[index])
+    var value = named ? Model.cleanName(text) : Model.clean(text)
+    if (value === "" || value === notes[index].text) return
+    var taken = named ? Model.folderIndex(all, value) : -1
+    if (taken >= 0 && taken !== index) { problem = strings.t("error.folderExists"); return }
+    save(Model.rename(notes, index, value))
+  }
+
+  // Opens the default coding agent in a new window with the note as its prompt.
+  // Passed as an argument, never through a shell, so a note can't run anything.
+  function sendToClaude(index) {
+    if (!notes[index] || Model.isFolder(notes[index])) return
+    Quickshell.execDetached(["omarchy-agent-prompt", Model.prompt(notes[index])])
+    close()
+  }
+
+  function drop(matches) {
+    var result = Model.take(notes, matches)
+    if (result.removed.length > 0 && save(result.kept)) { removed = result.removed; removedFrom = folder }
+  }
+
+  function deleteAt(index) {
+    var entry = notes[index]
+    if (Model.isFolder(entry) && entry.notes.length > 0 && confirming !== entry.text) {
+      cursor = index
+      confirming = entry.text
+      problem = strings.tn("confirm.folder", entry.notes.length).arg(Commons.I18n.formatNumber(entry.notes.length))
+      return
+    }
+    confirming = ""
+    drop(function(n, i) { return i === index })
+  }
+  function clearDone() { drop(function(n) { return !Model.isFolder(n) && n.done }) }
+
+  function undo() {
+    if (removed.length === 0) return
+    var entries = removed.map(function(r) { return r.note })
+    if (Model.count(all) + Model.count(entries) > Model.MAX_NOTES) { problem = strings.t("error.full"); return }
+    // Back where it was, or at the top when that folder is gone.
+    var from = Model.hasFolder(all, removedFrom) ? removedFrom : ""
+    if (saveAll(Model.withLevel(all, from, Model.restore(Model.level(all, from), removed)))) removed = []
+  }
+
+  function reorder(step) {
+    var to = cursor + step
+    if (cursor < 0 || to < 0 || to >= notes.length) return
+    if (save(Model.move(notes, cursor, to))) cursor = to
+  }
+
+  // Rows that move under a resting pointer report it too, when a note expands
+  // or the list scrolls. Only a pointer that itself moved takes the cursor.
+  function pointAt(index, x, y) {
+    var moved = pointer !== null && (Math.abs(pointer.x - x) >= 1 || Math.abs(pointer.y - y) >= 1)
+    if (pointer === null || moved) pointer = { x: x, y: y }
+    if (moved && editIndex < 0) cursor = index
+  }
+
+  function moveCursor(step) {
+    // A note taller than the list scrolls before the cursor moves on.
+    if (expanded && view && view.scrollRow(cursor, step)) return
+    var next = Math.min(notes.length - 1, cursor + step)
+    if (next < 0) focusInput()
+    else cursor = next
+  }
+
+  function focusInput() {
+    cursor = -1
+    if (view) view.input.forceActiveFocus()
+  }
+
+  function focusList() {
+    if (notes.length === 0) return
+    cursor = Math.max(0, cursor)
+    view.forceActiveFocus()
+  }
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  Commons.WatchedFile { id: store; path: root.filePath }
+
+  FileView {
+    id: writer
+    path: root.filePath
+    preload: false
+    atomicWrites: true
+    blockWrites: true
+    printErrors: false
+    onSaveFailed: root.problem = strings.t("error.save").arg(root.filePath)
+  }
+
+  BarIconButton {
+    id: button
+    anchors.fill: parent
+    bar: root.bar
+    text: root.openNotes > 0 ? "󱇗" : "󰎛"
+    tooltipText: root.openNotes > 0
+      ? strings.tn("tooltip.open", root.openNotes).arg(Commons.I18n.formatNumber(root.openNotes))
+      : strings.t("tooltip.empty")
+    onPressed: root.toggle()
+  }
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: button
+    owner: root
+    bar: root.bar
+    open: root.opened
+    focusTarget: panel.loadedContent ? panel.loadedContent.input : null
+    contentWidth: panel.fittedContentWidth(Style.space(400))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
+
+    content: PanelKeyCatcher {
+      id: keys
+      property alias input: input
+      implicitHeight: column.implicitHeight
+      blocked: input.activeFocus || root.editIndex >= 0
+
+      function canExpand(index) {
+        var row = rows.itemAt(index)
+        return !!row && (row.truncated || row.expanded)
+      }
+
+      // Scrolls within a row that doesn't fit; false once its end is in view.
+      function scrollRow(index, step) {
+        var row = rows.itemAt(index)
+        if (!row || row.height <= flick.height) return false
+        var end = step > 0 ? row.y + row.height - flick.height : row.y
+        if (step > 0 ? flick.contentY >= end - 1 : flick.contentY <= end + 1) return false
+        var next = flick.contentY + step * Style.space(80)
+        flick.contentY = step > 0 ? Math.min(end, next) : Math.max(end, next)
+        return true
+      }
+      reorderable: true
+
+      onMoveRequested: function(dx, dy) {
+        if (dy !== 0) root.moveCursor(dy)
+        else if (dx > 0) {
+          if (Model.isFolder(root.notes[root.cursor])) root.enterFolder(root.cursor)
+          else root.expanded = keys.canExpand(root.cursor)
+        } else if (root.expanded) root.expanded = false
+        else root.leaveFolder()
+      }
+      onReorderRequested: function(dy) { root.reorder(dy) }
+      onActivateRequested: root.activate(root.cursor)
+      onDeleteRequested: root.deleteAt(root.cursor)
+      onCloseRequested: {
+        if (root.moving) root.moving = null
+        else root.close()
+      }
+      onTabRequested: function(direction) { root.switchPanel(direction) }
+      onTextKey: function(t) {
+        var key = t.toLowerCase()
+        if (key === "e") root.startEdit(root.cursor)
+        else if (key === "c") root.sendToClaude(root.cursor)
+        else if (key === "m") root.moveNote()
+        else if (key === "f") root.startNaming()
+        else if (key === "u") root.undo()
+        else if (key === "n" || key === "/") root.focusInput()
+      }
+
+      Column {
+        id: column
+        width: parent.width
+        spacing: Style.space(10)
+
+        Item {
+          width: parent.width
+          height: Math.max(title.implicitHeight, tools.implicitHeight)
+
+          PanelActionButton {
+            id: backButton
+            visible: root.folder !== ""
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            iconText: Commons.I18n.rightToLeft ? "󰅂" : "󰅁"
+            tooltipText: strings.t("back")
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: root.leaveFolder()
+          }
+
+          Text {
+            id: title
+            textFormat: Text.PlainText
+            anchors.left: backButton.visible ? backButton.right : parent.left
+            anchors.leftMargin: backButton.visible ? Style.space(6) : 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, parent.width - tools.width - counter.implicitWidth
+              - (backButton.visible ? backButton.width : 0) - Style.space(30))
+            elide: Text.ElideRight
+            text: root.folder === "" ? strings.t("title") : root.folder
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.title
+            font.bold: true
+          }
+
+          Text {
+            id: counter
+            readonly property int open: Model.openCount(root.notes)
+            textFormat: Text.PlainText
+            visible: root.notes.length > 0
+            anchors.left: title.right
+            anchors.leftMargin: Style.space(10)
+            anchors.baseline: title.baseline
+            text: strings.tn("count.open", open).arg(Commons.I18n.formatNumber(open))
+            color: Qt.darker(root.foreground, 1.4)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+
+          Row {
+            id: tools
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(2)
+
+            // Holds the header's height while every button is hidden.
+            Item { width: 1; height: clearButton.implicitHeight }
+
+            PanelActionButton {
+              visible: root.folder === "" && root.readable
+              iconText: "󰉗"
+              tooltipText: strings.t("newFolder")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.startNaming()
+            }
+            PanelActionButton {
+              visible: root.removed.length > 0
+              iconText: "󰕌"
+              tooltipText: strings.t("undo")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.undo()
+            }
+            PanelActionButton {
+              id: clearButton
+              visible: root.doneNotes > 0
+              iconText: "󰗩"
+              tooltipText: strings.t("clearDone")
+              foreground: root.foreground
+              hoverColor: Commons.Color.urgent
+              fontFamily: root.fontFamily
+              onClicked: root.clearDone()
+            }
+          }
+        }
+
+        TextField {
+          id: input
+          width: parent.width
+          enabled: root.readable
+          maximumLength: root.naming ? Model.MAX_NAME : Model.MAX_LENGTH
+          placeholderText: strings.t(root.naming ? "placeholder.folder" : "placeholder")
+          foreground: root.foreground
+          font.family: root.fontFamily
+          onActiveFocusChanged: if (activeFocus) root.cursor = -1
+          // The pointer may have marked a row; hovering never takes the
+          // keyboard, so typing can't turn into list commands.
+          onTextEdited: root.cursor = -1
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+              if (root.naming ? root.addFolder(text) : root.add(text)) { clear(); flick.contentY = 0 }
+            } else if (event.key === Qt.Key_Escape) {
+              if (root.naming) { root.naming = false; root.problem = "" }
+              else if (root.moving) root.moving = null
+              else root.close()
+            } else if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) root.startNaming()
+            // With nothing typed, the arrow has no text to move through.
+            else if (event.key === (LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left)
+              && text === "" && root.folder !== "") root.leaveFolder()
+            else if (event.key === Qt.Key_Down) root.focusList()
+            else if (event.key === Qt.Key_Tab) root.switchPanel(1)
+            else if (event.key === Qt.Key_Backtab) root.switchPanel(-1)
+            else return
+            event.accepted = true
+          }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          visible: text !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          horizontalAlignment: Text.AlignLeft
+          text: root.readable ? root.problem : strings.t("error.read").arg(root.filePath)
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          visible: root.readable && root.notes.length === 0
+          width: parent.width
+          topPadding: Style.space(14)
+          bottomPadding: Style.space(14)
+          horizontalAlignment: Text.AlignHCenter
+          text: strings.t(root.folder === "" ? "empty" : "empty.folder")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+        }
+
+        Flickable {
+          id: flick
+          visible: root.notes.length > 0
+          width: parent.width
+          height: Math.min(contentHeight, Style.space(400))
+          contentWidth: width
+          contentHeight: list.implicitHeight
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          interactive: contentHeight > height
+          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+          function reveal(item) {
+            if (item.y < contentY || item.height > height) contentY = item.y
+            else if (item.y + item.height > contentY + height) contentY = item.y + item.height - height
+          }
+
+          Column {
+            id: list
+            width: flick.width
+            spacing: Style.space(2)
+
+            // Counted rather than given the array, so a change updates the
+            // rows in place and the list keeps its scroll position.
+            Repeater {
+              id: rows
+              model: root.notes.length
+
+              NoteRow {
+                required property int index
+                width: list.width
+                note: root.notes[index] || ({ text: "", done: false })
+                folder: Model.isFolder(note)
+                openNotes: folder ? Model.openCount(note.notes) : 0
+                picked: !!root.moving && !folder && root.moving.from === root.folder && root.moving.text === note.text
+                hasCursor: root.cursor === index
+                editing: root.editIndex === index
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                expanded: hasCursor && root.expanded
+                expandTip: strings.t("expand")
+                collapseTip: strings.t("collapse")
+                sendTip: strings.t("send")
+                editTip: strings.t("edit")
+                deleteTip: strings.t("delete")
+                onHasCursorChanged: if (hasCursor) flick.reveal(this)
+                onHeightChanged: if (expanded) flick.reveal(this)
+                onExpandRequested: { root.cursor = index; root.expanded = !root.expanded }
+                onPointed: function(x, y) { root.pointAt(index, x, y) }
+                onToggled: { root.cursor = index; root.activate(index) }
+                onSendRequested: root.sendToClaude(index)
+                onEditRequested: root.startEdit(index)
+                onDeleteRequested: root.deleteAt(index)
+                onCommitted: function(text) { root.endEdit(text) }
+                onCanceled: root.endEdit("")
+              }
+            }
+          }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          wrapMode: Text.Wrap
+          horizontalAlignment: Text.AlignLeft
+          text: {
+            if (root.editIndex >= 0) return strings.t("hints.edit")
+            if (root.naming) return strings.t("hints.naming")
+            if (root.moving) return strings.t("hints.moving")
+            if (input.activeFocus) return strings.t(root.folder === "" ? "hints.input" : "hints.inputInFolder")
+            if (Model.isFolder(root.notes[root.cursor])) return strings.t("hints.folder")
+            return strings.t(root.folder === "" ? "hints.list" : "hints.listInFolder")
+          }
+          color: Qt.darker(root.foreground, 1.6)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "h0pped.notes",
+  "name": "Quick Notes",
+  "version": "1.2.1",
+  "author": "h0pped",
+  "description": "Quick notes and to-dos in the bar, with folders",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Quick Notes",
+    "description": "Quick notes and to-dos in the bar, with folders",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "center"
+  }
+}
