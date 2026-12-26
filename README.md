@@ -2,6 +2,19 @@
 
 Quick notes and to-dos in the [Omarchy](https://omarchy.org) bar, with folders. Made to be used from the keyboard.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td valign="top" width="50%"><b>Notes and folders</b><br><br><img src="screenshots/notes.png" alt="The panel with two folders and a list of notes"></td>
+    <td valign="top" width="50%"><b>Inside a folder</b><br><br><img src="screenshots/folder.png" alt="A folder opened, with its notes"></td>
+  </tr>
+  <tr>
+    <td valign="top" width="50%"><b>A long note, opened with →</b><br><br><img src="screenshots/long-note.png" alt="A long note showing all of its text"></td>
+    <td valign="top" width="50%"><b>Moving a note with M</b><br><br><img src="screenshots/move.png" alt="A note picked up, with a folder selected to put it in"></td>
+  </tr>
+</table>
+
 ## Install
 
 ```bash
