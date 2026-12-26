@@ -276,8 +276,14 @@ Panel {
 
   // Omarchy's Super+C arrives as Ctrl+C, or as Ctrl+Shift+C when the window
   // behind the panel is a terminal.
-  function isCopy(key, text, modifiers) {
-    return !!(modifiers & Qt.ControlModifier) && (key === Qt.Key_C || text === "\u0003" || text.toLowerCase() === "c")
+  function isCopy(text, modifiers) {
+    return !!(modifiers & Qt.ControlModifier) && (text === "\u0003" || text.toLowerCase() === "c")
+  }
+
+  // Whether a key pressed in the input line is Ctrl with this letter.
+  function isCtrl(event, key, letter) {
+    return !!(event.modifiers & Qt.ControlModifier)
+      && (event.key === key || logic.latinKey(event.text, event.nativeScanCode) === letter)
   }
 
   Process {
@@ -422,6 +428,21 @@ Panel {
       implicitHeight: column.implicitHeight
       blocked: input.activeFocus || root.editIndex >= 0
 
+      // Sees keys first, and takes those that typed a Cyrillic letter.
+      Keys.forwardTo: [cyrillic]
+      Item {
+        id: cyrillic
+        Keys.onPressed: function(event) {
+          var key = keys.blocked ? "" : logic.latinKey(event.text, event.nativeScanCode)
+          if (key === "") return
+          event.accepted = true
+          if (key === "x") keys.deleteRequested()
+          else if (key === "j" || key === "k") keys.moveRequested(0, key === "j" ? 1 : -1)
+          else if (key === "h" || key === "l") keys.moveRequested(key === "l" ? 1 : -1, 0)
+          else keys.textKey(key, event.modifiers)
+        }
+      }
+
       function canExpand(index) {
         var row = rows.itemAt(index)
         return !!row && (row.truncated || row.expanded)
@@ -482,7 +503,7 @@ Panel {
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t, modifiers) {
-        if (root.isCopy(0, t, modifiers)) root.copy(root.notes[root.cursor])
+        if (root.isCopy(t, modifiers)) root.copy(root.notes[root.cursor])
         if (modifiers & Qt.ControlModifier) return
         var key = t.toLowerCase()
         if (key === "e") root.startEdit(root.cursor)
@@ -614,7 +635,7 @@ Panel {
             if (root.searching) {
               if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.goTo(root.hit)
               else if (event.key === Qt.Key_Escape || (event.key === Qt.Key_Backspace && text === "")) root.endSearch()
-              else if (root.isCopy(event.key, event.text, event.modifiers) && selectedText === "")
+              else if (root.isCtrl(event, Qt.Key_C, "c") && selectedText === "")
                 root.copy(root.results.hits[root.hit] ? root.results.hits[root.hit].entry : null)
               else if (event.key === Qt.Key_Down) root.moveHit(1)
               else if (event.key === Qt.Key_Up) root.moveHit(-1)
@@ -629,7 +650,7 @@ Panel {
               if (root.naming) { root.naming = false; root.problem = "" }
               else if (root.moving) root.moving = null
               else root.close()
-            } else if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) root.startNaming()
+            } else if (root.isCtrl(event, Qt.Key_F, "f")) root.startNaming()
             // With nothing typed, the arrow has no text to move through.
             else if (event.key === (LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left)
               && text === "" && root.folder !== "") root.leaveFolder()

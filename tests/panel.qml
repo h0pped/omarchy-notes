@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Io
 
 // Drives the real panel with key presses. tests/run copies this beside links to
 // Omarchy's shell, starts it on an invisible screen and reads what it logs.
@@ -15,6 +16,10 @@ ShellRoot {
 
   function key(k, modifiers) { events.keyClick(k, modifiers || 0, -1) }
   function type(text) { for (var i = 0; i < text.length; i++) events.keyClickChar(text[i], 0, -1) }
+  // Presses a key by its place, whatever the layout makes of it.
+  readonly property var places: ({ e: 18, u: 22, x: 45, c: 46, n: 49, m: 50, f: 33, j: 36, k: 37, "/": 53,
+    esc: 1, enter: 28, space: 57, up: 103, left: 105, right: 106, down: 108 })
+  function press(name) { keyboard.write((name.indexOf("ctrl ") === 0 ? "ctrl " + places[name.slice(5)] : places[name]) + "\n") }
   function check(name, actual, expected) {
     var a = JSON.stringify(actual), e = JSON.stringify(expected)
     console.log(a === e ? "PASS " + name : "FAIL " + name + ": got " + a + ", expected " + e)
@@ -57,6 +62,28 @@ ShellRoot {
       function() { type("Dune"); key(Qt.Key_Return); check("a note goes in the open folder", names(), ["Dune"]); key(Qt.Key_Down); key(Qt.Key_Space); check("Space ticks", w.notes[0].done, true); key(Qt.Key_Left) },
       function() { w.cursor = 0; type("x"); check("X asks about a full folder", names()[0], "Books"); type("x"); check("X again deletes it", names()[0], "Lab ideas"); type("u"); check("U brings it back", w.all[0].notes.length, 1) },
       function() { w.cursor = 3; type("m"); w.cursor = 2; type("m"); check("M moves a note", w.all[2].notes.length, 3); key(Qt.Key_Escape); check("Esc closes", w.opened, false) }
+    ],
+    // Real layouts, through a keyboard of its own. The clipboard is read after.
+    layout: [
+      function() { press("down") },
+      function() { check("down goes to the list", w.cursor, 0); press("j") },
+      function() { check("J goes down", w.cursor, 1); press("k") },
+      function() { check("K goes up", w.cursor, 0); w.cursor = 2; press("e") },
+      function() { check("E edits", w.editIndex, 2); press("esc") },
+      function() { press("m") },
+      function() { check("M picks a note up", !!w.moving, true); press("esc") },
+      function() { press("x") },
+      function() { check("X deletes", names()[2].slice(0, 7), "Weekend"); press("u") },
+      function() { check("U brings it back", names()[2], "Try the new terminal font"); press("f") },
+      function() { check("F names a folder", w.naming, true); press("esc") },
+      function() { press("down") }, function() { press("/") },
+      function() { check("/ searches", w.searching, true); press("esc") },
+      function() { press("down") }, function() { press("n") },
+      function() { check("N goes to the typing line", w.view.input.activeFocus, true); press("e") },
+      function() { check("letters are still typed there", [w.view.input.text.length, w.editIndex], [1, -1]); w.view.input.clear(); press("ctrl f") },
+      function() { check("Ctrl+F names a folder", w.naming, true); press("esc") },
+      function() { w.focusList(); w.cursor = 2; press("ctrl c") },
+      function() { check("Ctrl+C doesn't start Claude", w.opened, true) }
     ],
     // The clipboard is read by tests/run afterwards.
     copy: [ function() { w.focusList(); w.cursor = 2; key(Qt.Key_C, Qt.ControlModifier); check("Ctrl+C doesn't start Claude", w.opened, true) } ],
@@ -127,6 +154,13 @@ ShellRoot {
     Item { id: host; width: 40; height: 30; anchors.centerIn: parent }
   }
   Component { id: eventMaker; TestEvent {} }
+  Process {
+    id: keyboard
+    running: Quickshell.env("SUITE") === "layout"
+    stdinEnabled: true
+    command: [Quickshell.env("KEYBOARD"), Quickshell.env("LAYOUT"), Quickshell.env("GROUP")]
+    onExited: function(code) { console.log("FAIL the test keyboard stopped: " + code) }
+  }
 
   Timer {
     interval: 300; repeat: true; running: true

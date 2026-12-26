@@ -1,7 +1,10 @@
 #!/bin/bash
 # tests/panel SUITE [PLUGIN_DIR]: one suite from panel.qml, on an invisible
-# screen with made-up notes. Prints what it checked; fails when a check does.
-suite=$1
+# screen with made-up notes. The layout suite takes keyboard layouts too, and
+# which of them to use: layout:us,ru:1 is Russian with English beside it.
+# Prints what it checked; fails when a check does.
+name=$1
+IFS=: read -r suite LAYOUT GROUP <<<"$1"; export LAYOUT GROUP
 here=$(cd "$(dirname "$0")" && pwd)
 export PLUGIN=$(realpath "${2:-$here/..}") SUITE=$suite OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -9,6 +12,13 @@ export SHOTS=${SHOTS:-$work}
 mkdir -p "$work/shell" "$work/data/quick-notes"
 for file in "$OMARCHY_PATH"/shell/*; do ln -s "$file" "$work/shell/"; done
 rm "$work/shell/shell.qml"; cp "$here/panel.qml" "$work/shell/shell.qml"
+
+if [[ $suite == layout ]]; then
+  wayland-scanner client-header "$here/virtual-keyboard.xml" "$work/virtual-keyboard.h" &&
+    wayland-scanner private-code "$here/virtual-keyboard.xml" "$work/virtual-keyboard.c" &&
+    cc -I"$work" -o "$work/keyboard" "$here/keyboard.c" "$work/virtual-keyboard.c" -lwayland-client -lxkbcommon || exit 1
+  export KEYBOARD=$work/keyboard
+fi
 
 case $suite in
   long | speed) jq -n '[range(500) | {text: "Sample note number \(.)", done: false}]' ;;
@@ -25,7 +35,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 timeout 35 sway -c "$work/sway" >"$work/sway.log" 2>&1
 
 case $suite in
-  copy) want="Try the new terminal font" ;;
+  copy | layout) want="Try the new terminal font" ;;
   copyterminal) want=$'Coffee beans\nOat milk' ;;
   copybig) want=$(jq -r '.[0].notes[].text' "$work/data/quick-notes/notes.json") ;;
   copysearch) want="Habit tracker in the bar" ;;
@@ -39,5 +49,5 @@ esac
     [[ $got == "$want" ]] && echo "PASS clipboard holds it" || echo "FAIL clipboard holds \"${got:0:40}\" (${#got} characters), expected \"${want:0:40}\" (${#want})"
   fi
 } >"$work/out"
-sed "s/^/  /; s/^  \(PASS\|FAIL\)/  \1 [$suite]/" "$work/out"
+sed "s/^/  /; s/^  \(PASS\|FAIL\)/  \1 [$name]/" "$work/out"
 grep -q "^PASS finished" "$work/out" && ! grep -q "^FAIL" "$work/out"

@@ -54,6 +54,19 @@ TestCase {
     same(texts(logic.restore(logic.addFolder(cut.kept, "work"), cut.removed)), ["Work 2", "work", "a"])
   }
 
+  function test_reads_cyrillic_keys_by_place() {
+    compare(logic.latinKey("у", 26), "e")
+    compare(logic.latinKey("Ч", 53), "x")
+    compare(logic.latinKey("ў", 57), "n")
+    compare(logic.latinKey(".", 61), "/")
+    compare(logic.latinKey("-", 61), "/")
+    compare(logic.latinKey(".", 60), "")
+    compare(logic.latinKey("e", 26), "")
+    compare(logic.latinKey("é", 26), "")
+    compare(logic.latinKey("й", 24), "")
+    compare(logic.latinKey("", 26), "")
+  }
+
   function test_copies() {
     compare(logic.copyText(note("a & b")), "a & b")
     compare(logic.copyText(folder("Work", [note("b"), note("c")])), "b\nc")

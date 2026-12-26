@@ -3,14 +3,19 @@
 # the others don't slow it down.
 cd "$(dirname "$0")" || exit 1
 testrunner=/usr/lib/qt6/bin/qmltestrunner
-for tool in $testrunner sway quickshell jq wl-paste; do
+for tool in $testrunner sway quickshell jq wl-paste cc wayland-scanner; do
   command -v $tool >/dev/null || { echo "These tests need $tool."; exit 1; }
 done
 failed=0
 QT_QPA_PLATFORM=offscreen $testrunner -silent -input tst_logic.qml || failed=1
-jobs=()
-for suite in keys steady long copy copyterminal copysearch copybig; do ./panel $suite & jobs+=($!); done
-for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+together() {
+  jobs=()
+  for suite; do ./panel $suite & jobs+=($!); done
+  for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+}
+together keys steady long copy copyterminal copysearch copybig
+# English, Russian, Ukrainian with nothing beside it, Bulgarian and Serbian
+together layout:us:0 layout:us,ru:1 layout:ua:0 layout:us,bg:1 layout:rs:0
 ./panel speed || failed=1
 (( failed )) && echo "Some tests failed." || echo "All tests passed."
 exit $failed

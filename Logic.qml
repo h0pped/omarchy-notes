@@ -265,4 +265,17 @@ QtObject {
     })
     return out + escapeText(text.slice(at, end)) + (end < text.length ? "…" : "")
   }
+
+  // --- Keys -----------------------------------------------------------------
+
+  // Where the letter keys are, as Wayland numbers keys.
+  readonly property var places: ({ 26: "e", 30: "u", 41: "f", 43: "h", 44: "j", 45: "k", 46: "l",
+    53: "x", 54: "c", 57: "n", 58: "m", 61: "/" })
+
+  // The Latin letter on a key that typed a Cyrillic one, or "". It goes by the
+  // key's place, since Cyrillic layouts put the same letter on different keys.
+  // Where the slash is they have a full stop or a hyphen.
+  function latinKey(text, place) {
+    return /^[\u0400-\u052f]$/.test(text) || (place === 61 && /^[.-]$/.test(text)) ? places[place] || "" : ""
+  }
 }

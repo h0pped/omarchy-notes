@@ -53,6 +53,8 @@ The panel opens in the typing line. Press `↓` for the list.
 | `N` | Back to the typing line |
 | `Esc` | Close |
 
+Letter keys work on Cyrillic layouts too: press the same key as in English.
+
 ## Search
 
 Results appear as you type, best match first and finished notes last. `↑` `↓` choose, `Enter` goes to the note where it lives, `Esc` goes back.
@@ -69,7 +71,7 @@ In `~/.local/share/quick-notes/notes.json`, outside this repository. The file is
 tests/run
 ```
 
-Checks the list logic, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `sway` and `qt6-declarative`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
+Checks the list logic, then drives the real panel with key presses on an invisible screen, so nothing shows up on yours and your notes aren't touched. It needs `sway`, `gcc` and `qt6-declarative`, and Omarchy itself. `tests/screenshots` retakes the pictures above the same way.
 
 ## Licence
 
