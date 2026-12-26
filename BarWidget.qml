@@ -49,6 +49,18 @@ Panel {
   property var pointer: null
   property string problem: ""
 
+  // While searching, the input line takes the query and the list shows what it
+  // finds in every folder. The index is only built then.
+  property bool searching: false
+  property string draft: ""
+  property int hit: 0
+  readonly property string query: searching && view ? view.input.text : ""
+  readonly property var index: searching ? Model.searchIndex(all) : []
+  readonly property bool finding: query.trim() !== ""
+  readonly property var results: finding ? Model.search(index, query) : ({ hits: [], total: 0 })
+  onQueryChanged: { hit = 0; if (view) view.toTop() }
+  onResultsChanged: if (hit >= results.hits.length) hit = 0
+
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property Item view: panel.loadedContent
@@ -65,7 +77,45 @@ Panel {
     if (opened && notes.length === 0) focusInput()
   }
 
+  function startSearch() {
+    if (!readable || all.length === 0 || searching) return
+    problem = ""
+    naming = false
+    draft = view.input.text
+    view.input.clear()
+    searching = true
+    focusInput()
+  }
+
+  // Puts back whatever was being written before.
+  function endSearch() {
+    if (!searching) return
+    searching = false
+    if (view) view.input.text = draft
+    draft = ""
+  }
+
+  function moveHit(step) {
+    hit = Math.max(0, Math.min(results.hits.length - 1, hit + step))
+  }
+
+  // Goes to a result where it lives. A folder opens.
+  function goTo(number) {
+    var item = results.hits[number]
+    if (!item) return
+    var name = Model.isFolder(item.entry) ? item.entry.text : item.folder
+    var row = Model.isFolder(item.entry) ? 0 : item.index
+    endSearch()
+    cursor = -1
+    folder = name
+    if (notes.length === 0) { focusInput(); return }
+    cursor = row
+    focusList()
+    view.show(row)
+  }
+
   function open() {
+    endSearch()
     store.reread()
     folder = ""
     cursor = -1
@@ -75,6 +125,7 @@ Panel {
   }
 
   function close() {
+    endSearch()
     editIndex = -1
     naming = false
     moving = null
@@ -140,6 +191,7 @@ Panel {
     folder = ""
     cursor = index
     focusList()
+    view.show(index)
   }
 
   // Opens a folder, ticks a note.
@@ -238,7 +290,9 @@ Panel {
   function pointAt(index, x, y) {
     var moved = pointer !== null && (Math.abs(pointer.x - x) >= 1 || Math.abs(pointer.y - y) >= 1)
     if (pointer === null || moved) pointer = { x: x, y: y }
-    if (moved && editIndex < 0) cursor = index
+    if (!moved || editIndex >= 0) return
+    if (finding) hit = index
+    else cursor = index
   }
 
   function moveCursor(step) {
@@ -316,6 +370,15 @@ Panel {
         flick.contentY = step > 0 ? Math.min(end, next) : Math.max(end, next)
         return true
       }
+
+      function toTop() { flick.contentY = 0 }
+
+      // Brings a row into view when the list has only just been filled.
+      function show(index) {
+        list.forceLayout()
+        var row = rows.itemAt(index)
+        if (row) flick.reveal(row)
+      }
       reorderable: true
 
       onMoveRequested: function(dx, dy) {
@@ -341,7 +404,8 @@ Panel {
         else if (key === "m") root.moveNote()
         else if (key === "f") root.startNaming()
         else if (key === "u") root.undo()
-        else if (key === "n" || key === "/") root.focusInput()
+        else if (key === "/") root.startSearch()
+        else if (key === "n") root.focusInput()
       }
 
       Column {
@@ -355,7 +419,7 @@ Panel {
 
           PanelActionButton {
             id: backButton
-            visible: root.folder !== ""
+            visible: root.folder !== "" && !root.searching
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             iconText: Commons.I18n.rightToLeft ? "󰅂" : "󰅁"
@@ -374,7 +438,12 @@ Panel {
             width: Math.min(implicitWidth, parent.width - tools.width - counter.implicitWidth
               - (backButton.visible ? backButton.width : 0) - Style.space(30))
             elide: Text.ElideRight
-            text: root.folder === "" ? strings.t("title") : root.folder
+            // What is being done follows the place it is done in.
+            readonly property string action: root.searching ? "search"
+              : (root.naming ? "newFolder" : (root.moving ? "moveNote" : ""))
+            readonly property string place: root.folder === "" || root.searching ? strings.t("title") : root.folder
+            text: action === "" ? place
+              : strings.t(Commons.I18n.rightToLeft ? "title.actionRtl" : "title.action").arg(place).arg(strings.t(action))
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.title
@@ -385,11 +454,13 @@ Panel {
             id: counter
             readonly property int open: Model.openCount(root.notes)
             textFormat: Text.PlainText
-            visible: root.notes.length > 0
+            visible: root.searching ? root.finding : title.action === "" && root.notes.length > 0
             anchors.left: title.right
             anchors.leftMargin: Style.space(10)
             anchors.baseline: title.baseline
-            text: strings.tn("count.open", open).arg(Commons.I18n.formatNumber(open))
+            text: root.searching
+              ? strings.tn("count.found", root.results.total).arg(Commons.I18n.formatNumber(root.results.total))
+              : strings.tn("count.open", open).arg(Commons.I18n.formatNumber(open))
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -405,7 +476,15 @@ Panel {
             Item { width: 1; height: clearButton.implicitHeight }
 
             PanelActionButton {
-              visible: root.folder === "" && root.readable
+              visible: !root.searching && root.all.length > 0
+              iconText: "󰍉"
+              tooltipText: strings.t("searchTip")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.startSearch()
+            }
+            PanelActionButton {
+              visible: root.folder === "" && root.readable && !root.searching
               iconText: "󰉗"
               tooltipText: strings.t("newFolder")
               foreground: root.foreground
@@ -413,7 +492,7 @@ Panel {
               onClicked: root.startNaming()
             }
             PanelActionButton {
-              visible: root.removed.length > 0
+              visible: root.removed.length > 0 && !root.searching
               iconText: "󰕌"
               tooltipText: strings.t("undo")
               foreground: root.foreground
@@ -422,7 +501,7 @@ Panel {
             }
             PanelActionButton {
               id: clearButton
-              visible: root.doneNotes > 0
+              visible: root.doneNotes > 0 && !root.searching
               iconText: "󰗩"
               tooltipText: strings.t("clearDone")
               foreground: root.foreground
@@ -438,7 +517,7 @@ Panel {
           width: parent.width
           enabled: root.readable
           maximumLength: root.naming ? Model.MAX_NAME : Model.MAX_LENGTH
-          placeholderText: strings.t(root.naming ? "placeholder.folder" : "placeholder")
+          placeholderText: strings.t(root.searching ? "placeholder.search" : (root.naming ? "placeholder.folder" : "placeholder"))
           foreground: root.foreground
           font.family: root.fontFamily
           onActiveFocusChanged: if (activeFocus) root.cursor = -1
@@ -446,7 +525,17 @@ Panel {
           // keyboard, so typing can't turn into list commands.
           onTextEdited: root.cursor = -1
           Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (root.searching) {
+              if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.goTo(root.hit)
+              else if (event.key === Qt.Key_Escape || (event.key === Qt.Key_Backspace && text === "")) root.endSearch()
+              else if (event.key === Qt.Key_Down) root.moveHit(1)
+              else if (event.key === Qt.Key_Up) root.moveHit(-1)
+              else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return
+              event.accepted = true
+              return
+            }
+            if (event.text === "/" && text === "" && !root.naming && root.all.length > 0) root.startSearch()
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
               if (root.naming ? root.addFolder(text) : root.add(text)) { clear(); flick.contentY = 0 }
             } else if (event.key === Qt.Key_Escape) {
               if (root.naming) { root.naming = false; root.problem = "" }
@@ -478,12 +567,12 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          visible: root.readable && root.notes.length === 0
+          visible: root.readable && (root.finding ? root.results.total === 0 : root.notes.length === 0)
           width: parent.width
           topPadding: Style.space(14)
           bottomPadding: Style.space(14)
           horizontalAlignment: Text.AlignHCenter
-          text: strings.t(root.folder === "" ? "empty" : "empty.folder")
+          text: strings.t(root.finding ? "empty.search" : (root.folder === "" ? "empty" : "empty.folder"))
           color: Qt.darker(root.foreground, 1.4)
           font.family: root.fontFamily
           font.pixelSize: Style.font.body
@@ -491,11 +580,11 @@ Panel {
 
         Flickable {
           id: flick
-          visible: root.notes.length > 0
+          visible: root.finding ? root.results.hits.length > 0 : root.notes.length > 0
           width: parent.width
           height: Math.min(contentHeight, Style.space(400))
           contentWidth: width
-          contentHeight: list.implicitHeight
+          contentHeight: root.finding ? foundList.implicitHeight : list.implicitHeight
           clip: true
           boundsBehavior: Flickable.StopAtBounds
           interactive: contentHeight > height
@@ -508,6 +597,7 @@ Panel {
 
           Column {
             id: list
+            visible: !root.finding
             width: flick.width
             spacing: Style.space(2)
 
@@ -547,6 +637,36 @@ Panel {
               }
             }
           }
+
+          // Search results, apart from the list so that it needn't be rebuilt.
+          Column {
+            id: foundList
+            visible: root.finding
+            width: flick.width
+            spacing: Style.space(2)
+
+            Repeater {
+              model: root.results.hits.length
+
+              NoteRow {
+                required property int index
+                readonly property var found: root.results.hits[index] || null
+                width: foundList.width
+                result: true
+                note: found ? found.entry : ({ text: "", done: false })
+                markup: found ? Model.marked(found, root.query, String(root.foreground)) : ""
+                place: found ? found.folder : ""
+                folder: Model.isFolder(note)
+                openNotes: folder ? Model.openCount(note.notes) : 0
+                hasCursor: root.hit === index
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onHasCursorChanged: if (hasCursor) flick.reveal(this)
+                onPointed: function(x, y) { root.pointAt(index, x, y) }
+                onToggled: root.goTo(index)
+              }
+            }
+          }
         }
 
         Text {
@@ -556,6 +676,7 @@ Panel {
           horizontalAlignment: Text.AlignLeft
           text: {
             if (root.editIndex >= 0) return strings.t("hints.edit")
+            if (root.searching) return strings.t("hints.search")
             if (root.naming) return strings.t("hints.naming")
             if (root.moving) return strings.t("hints.moving")
             if (input.activeFocus) return strings.t(root.folder === "" ? "hints.input" : "hints.inputInFolder")

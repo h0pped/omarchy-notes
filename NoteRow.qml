@@ -16,6 +16,11 @@ CursorSurface {
   property int openNotes: 0
   // Picked up to go to another folder.
   property bool picked: false
+  // A search result: styled text with the words marked, and its folder's name
+  // where the buttons would be.
+  property bool result: false
+  property string markup: ""
+  property string place: ""
   // Shows the whole text rather than its first lines.
   property bool expanded: false
   readonly property bool truncated: label.truncated
@@ -72,7 +77,6 @@ CursorSurface {
   Text {
     id: label
     visible: !row.editing
-    textFormat: Text.PlainText
     anchors.left: box.right
     anchors.leftMargin: Style.space(8)
     anchors.right: parent.right
@@ -80,11 +84,13 @@ CursorSurface {
     anchors.rightMargin: row.buttonSize * 3 + Style.space(14)
     anchors.verticalCenter: parent.verticalCenter
     horizontalAlignment: Text.AlignLeft
-    text: row.note.text
+    textFormat: row.markup !== "" ? Text.StyledText : Text.PlainText
+    text: row.markup !== "" ? row.markup : row.note.text
     wrapMode: Text.Wrap
-    maximumLineCount: row.expanded ? 1000 : 6
+    maximumLineCount: row.expanded ? 1000 : (row.result ? 2 : 6)
     elide: Text.ElideRight
-    color: row.foreground
+    // Softer around the marked words, which are in the full colour.
+    color: row.markup !== "" ? Qt.rgba(row.foreground.r, row.foreground.g, row.foreground.b, 0.6) : row.foreground
     opacity: row.done ? 0.5 : 1
     font.family: row.fontFamily
     font.pixelSize: Style.font.body
@@ -93,7 +99,7 @@ CursorSurface {
 
   // Under the checkbox of a note that is cut off, so it shows there is more.
   Loader {
-    active: (row.truncated || row.expanded) && !row.editing
+    active: (row.truncated || row.expanded) && !row.editing && !row.result
     anchors.horizontalCenter: box.horizontalCenter
     anchors.top: box.bottom
     sourceComponent: PanelActionButton {
@@ -106,7 +112,7 @@ CursorSurface {
   }
 
   Loader {
-    active: row.folder && !row.hasCursor && !row.editing
+    active: row.folder && (!row.hasCursor || row.result) && !row.editing
     anchors.right: parent.right
     anchors.rightMargin: Style.space(10)
     anchors.verticalCenter: parent.verticalCenter
@@ -121,7 +127,7 @@ CursorSurface {
   }
 
   Loader {
-    active: row.hasCursor && !row.editing
+    active: row.hasCursor && !row.editing && !row.result
     anchors.right: parent.right
     anchors.rightMargin: Style.space(4)
     anchors.verticalCenter: parent.verticalCenter
@@ -151,6 +157,23 @@ CursorSurface {
         fontFamily: row.fontFamily
         onClicked: row.deleteRequested()
       }
+    }
+  }
+
+  Loader {
+    active: row.place !== ""
+    anchors.right: parent.right
+    anchors.rightMargin: Style.space(10)
+    anchors.verticalCenter: parent.verticalCenter
+    sourceComponent: Text {
+      textFormat: Text.PlainText
+      width: Math.min(implicitWidth, row.buttonSize * 3)
+      elide: Text.ElideRight
+      text: row.place
+      color: row.foreground
+      opacity: 0.6
+      font.family: row.fontFamily
+      font.pixelSize: Style.font.bodySmall
     }
   }
 

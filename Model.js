@@ -158,3 +158,102 @@ function restore(list, removed) {
   })
   return next
 }
+
+// --- Search ---------------------------------------------------------------
+
+var MAX_RESULTS = 30
+// More than the two lines a result shows.
+var MAX_EXCERPT = 200
+
+// Lower case without accents, one character for each in the text, so a place
+// found here is the same place there.
+function fold(text) {
+  var lower = text.toLowerCase()
+  if (lower.length !== text.length) lower = text
+  // Skips plain Latin and Russian letters, which have nothing to take off.
+  return lower.replace(/[^\x00-\x7f\u0430-\u0438\u043a-\u044f]/g, foldLetter)
+}
+
+var folded = {}
+
+function foldLetter(c) {
+  if (folded[c] === undefined) {
+    var plain = c.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    folded[c] = plain.length === 1 ? plain : c
+  }
+  return folded[c]
+}
+
+function words(query) { return fold(clean(query)).split(" ").filter(function(w) { return w !== "" }) }
+
+// Everything that can be found, folded once so that typing only compares.
+function searchIndex(entries) {
+  var items = []
+  function put(entry, folder, index) {
+    items.push({ entry: entry, folder: folder, index: index, text: fold(entry.text), place: fold(folder) })
+  }
+  entries.forEach(function(n, i) {
+    put(n, "", i)
+    if (isFolder(n)) n.notes.forEach(function(inner, j) { put(inner, n.text, j) })
+  })
+  return items
+}
+
+function startsWord(text, at) { return at === 0 || !/[^\s.,:;!?()\[\]"'\/_-]/.test(text[at - 1]) }
+
+// How well one word fits, lower being better, or -1 when it isn't there.
+function rank(item, word) {
+  var at = item.text.indexOf(word)
+  if (at === 0) return 0
+  if (at < 0) return item.place.indexOf(word) >= 0 ? 4 : -1
+  for (var p = at; p >= 0; p = item.text.indexOf(word, p + 1)) if (startsWord(item.text, p)) return 1
+  return 2
+}
+
+// { hits, total }: the entries holding every word, in the text or the name of
+// their folder. Best first, finished notes after open ones, else in list order.
+function search(index, query) {
+  var wanted = words(query), found = []
+  if (wanted.length === 0) return { hits: [], total: 0 }
+  for (var i = 0; i < index.length; i++) {
+    var score = 0, inText = false
+    for (var w = 0; w < wanted.length; w++) {
+      var r = rank(index[i], wanted[w])
+      if (r < 0) break
+      if (r < 4) inText = true
+      score += r
+    }
+    if (w < wanted.length) continue
+    if (index[i].entry.done) score += 1000
+    if (isFolder(index[i].entry)) score -= 0.5
+    if (!inText) score += 100
+    found.push({ item: index[i], score: score, order: i })
+  }
+  found.sort(function(a, b) { return a.score - b.score || a.order - b.order })
+  return { hits: found.slice(0, MAX_RESULTS).map(function(f) { return f.item }), total: found.length }
+}
+
+function escape(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+}
+
+// A found note as styled text with the words marked, starting a little before
+// the first of them when that is far in. The note's own text is escaped.
+function marked(item, query, color) {
+  var text = item.entry.text, spans = []
+  words(query).forEach(function(word) {
+    for (var p = item.text.indexOf(word); p >= 0; p = item.text.indexOf(word, p + word.length))
+      spans.push([p, p + word.length])
+  })
+  spans.sort(function(a, b) { return a[0] - b[0] || b[1] - a[1] })
+  var from = 0
+  if (spans.length > 0 && spans[0][0] > 50) from = text.lastIndexOf(" ", spans[0][0] - 25) + 1
+  var out = from > 0 ? "…" : "", at = from, end = Math.min(text.length, from + MAX_EXCERPT)
+  spans.forEach(function(s) {
+    if (s[1] <= at || s[1] > end) return
+    var start = Math.max(at, s[0])
+    out += escape(text.slice(at, start)) + '<b><font color="' + color + '">' + escape(text.slice(start, s[1])) + "</font></b>"
+    at = s[1]
+  })
+  return out + escape(text.slice(at, end)) + (end < text.length ? "…" : "")
+}

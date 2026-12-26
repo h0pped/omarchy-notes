@@ -16,8 +16,8 @@
   "delete": "Delete",
   "undo": "Undo delete",
   "clearDone": "Delete finished notes",
-  "hints.input": "Enter add · ↓ list · Ctrl+F new folder · Esc close",
-  "hints.list": "→ read all · Space done · C Claude · E edit · M to folder · X delete · U undo · Ctrl+↑↓ move · F new folder · N new",
+  "hints.input": "Enter add · / search · ↓ list · Ctrl+F new folder · Esc close",
+  "hints.list": "→ read all · Space done · C Claude · E edit · M to folder · X delete · U undo · Ctrl+↑↓ move · F new folder · N new · / search",
   "hints.edit": "Enter save · Esc cancel",
   "error.read": "The notes file isn't valid, so it was left alone. Fix or move it: %1",
   "error.save": "Couldn't save to %1",
@@ -30,14 +30,26 @@
     "one": "This folder holds %1 note. Delete again to remove both.",
     "other": "This folder holds %1 notes. Delete again to remove them all."
   },
-  "hints.inputInFolder": "Enter add · ↓ list · ← back · Esc close",
+  "hints.inputInFolder": "Enter add · / search · ↓ list · ← back · Esc close",
   "hints.naming": "Enter create · Esc cancel",
   "hints.moving": "Go to a folder and press M to put the note there · Esc cancel",
-  "hints.folder": "→ open · E rename · X delete · U undo · Ctrl+↑↓ move · F new folder",
-  "hints.listInFolder": "← back · → read all · Space done · C Claude · E edit · M to folder · X delete · U undo · Ctrl+↑↓ move · N new",
+  "hints.folder": "→ open · E rename · X delete · U undo · Ctrl+↑↓ move · F new folder · / search",
+  "hints.listInFolder": "← back · → read all · Space done · C Claude · E edit · M to folder · X delete · U undo · Ctrl+↑↓ move · N new · / search",
   "error.folderExists": "There's already a folder with that name.",
   "error.noFolders": "Make a folder first: press F.",
   "error.moved": "That note or folder has changed, so nothing was moved.",
   "expand": "Show the whole note",
-  "collapse": "Show less"
+  "collapse": "Show less",
+  "search": "Search",
+  "searchTip": "Search all notes",
+  "placeholder.search": "Search all notes and folders",
+  "empty.search": "Nothing found",
+  "count.found": {
+    "one": "%1 found",
+    "other": "%1 found"
+  },
+  "hints.search": "↑↓ choose · Enter go to it · Esc back",
+  "title.action": "%1 → %2",
+  "title.actionRtl": "%1 ← %2",
+  "moveNote": "Move note"
 }
