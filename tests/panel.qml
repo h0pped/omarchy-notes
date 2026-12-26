@@ -178,11 +178,18 @@ ShellRoot {
       function() { type("m"); key(Qt.Key_Left); type("m"); check("M after going up puts it there", [w.folder, names()[1], w.moving], ["Lab ideas", "Deep note", null]); type("u"); check("U puts it back in", [w.folder, names().indexOf("Deep note"), w.notes[0].notes.length], ["Lab ideas", -1, 2]) },
       function() { w.cursor = 0; type("m"); check("a folder is picked up", [rows()[0].picked, rows()[1].picked], [true, false]); key(Qt.Key_Right); type("m")
         w.focusList(); check("a folder can't go in itself", [!!w.moving, w.problem !== ""], [true, true]); key(Qt.Key_Left); key(Qt.Key_Left); w.cursor = 1; type("m")
-        check("M moves it with all it holds", w.all[1].notes[0], { text: "Later", notes: [{ text: "lab ideas", notes: [] }, { text: "Deep note", done: false }] }) },
+        check("M moves it with all it holds", [w.all[1].notes[0].text, w.all[1].notes[0].notes.map(function(n) { return n.text })], ["Later", ["lab ideas", "Deep note"]]) },
       function() { w.cursor = 1; key(Qt.Key_Right); w.cursor = 0; key(Qt.Key_Right); w.focusList(); w.cursor = 0; type("m"); key(Qt.Key_Left); key(Qt.Key_Left); type("m"); check("not where its name is taken", [w.problem !== "", w.all.length], [true, 6]); key(Qt.Key_Escape) },
       function() { w.cursor = 1; key(Qt.Key_Right); w.cursor = 0; type("e") }, function() { type("Soon"); key(Qt.Key_Return); check("E renames", w.all[1].notes[0].text, "Soon"); type("x"); check("X asks", names()[0], "Soon"); type("x"); check("X deletes", names(), ["Coffee beans", "Oat milk"]); type("u") },
       function() { w.cursor = 0; key(Qt.Key_Right); outside(w.all.map(function(n) { return n.text === "Groceries" ? { text: n.text, notes: n.notes.slice(1) } : n })) },
       function() { check("when it is deleted elsewhere, the one around it opens", w.folder, "Groceries") }
+    ],
+    dates: [
+      function() { outside([{ text: "old", done: false, updated: "2020-03-05T12:00:00Z" }, { text: "none", done: false }, { text: "no such day", done: false, updated: "2026-02-31T10:00:00Z" }]) },
+      function() { check("a date from another year has it", rows()[0].updated, "5 Mar 2020"); check("no date shows nothing", rows()[1].updated, ""); check("nor does a broken one show as such", /invalid|nan/i.test(rows()[2].updated), false) },
+      function() { type("new"); key(Qt.Key_Return); check("a new note shows the time", /^\d\d:\d\d$/.test(rows()[0].updated), true)
+        w.focusList(); w.cursor = 1; type("e"); key(Qt.Key_Return); check("an edit that changes nothing keeps it", rows()[1].updated, "5 Mar 2020"); key(Qt.Key_Down, Qt.ControlModifier); check("so does moving it", rows()[2].updated, "5 Mar 2020")
+        key(Qt.Key_Space); check("a tick is an update", /:/.test(rows()[2].updated), true); type("u"); check("undo takes that back", rows()[2].updated, "5 Mar 2020"); check("and it was saved", w.all[2].updated, "2020-03-05T12:00:00Z") }
     ],
     claudesub: [
       function() { outside([{ text: "Work", notes: [{ text: "Ideas", notes: [{ text: "Deeper", notes: [{ text: "one", done: false }, { text: "no", done: true }] }, { text: "two", done: false }] }] }].concat(w.all)) },
@@ -241,13 +248,13 @@ ShellRoot {
       function() { key(Qt.Key_Left); w.cursor = 2; type("m"); w.cursor = 0 }, function() { shot("move") },
       function() {
         key(Qt.Key_Escape)
-        outside([{ text: "Rust book club", notes: [{ text: "Read before Friday:\nhttps://doc.rust-lang.org/book\n\nThen try:\n  - ownership\n  - borrowing", done: false }, { text: "Pick a day", done: true }] }].concat(w.all))
+        outside([{ text: "Rust book club", notes: [{ text: "Read before Friday:\nhttps://doc.rust-lang.org/book\n\nThen try:\n  - ownership\n  - borrowing", done: false }, { text: "Pick a day", done: true, updated: "2026-12-14T10:00:00Z" }] }].concat(w.all))
       },
       function() { w.cursor = 0; key(Qt.Key_Right) }, function() { shot("link") },
       function() { type("e"); key(Qt.Key_Return, Qt.ShiftModifier); type("  - lifetimes") }, function() { shot("edit") },
       function() { key(Qt.Key_Escape); key(Qt.Key_Left); w.cursor = 1; key(Qt.Key_Right) },
       function() { w.cursor = 0; key(Qt.Key_Down, Qt.ShiftModifier); key(Qt.Key_Down, Qt.ShiftModifier) }, function() { shot("select") },
-      function() { outside([{ text: "Travel", notes: [{ text: "Lisbon", notes: [{ text: "Food", notes: [{ text: "Pastel de nata", done: false }, { text: "Time Out Market", done: false }] }, { text: "Places", notes: [{ text: "Belém Tower", done: false }] }, { text: "Book the flights", done: false }, { text: "Learn to say thank you", done: true }] }] }].concat(w.all)); w.open() },
+      function() { outside([{ text: "Travel", notes: [{ text: "Lisbon", notes: [{ text: "Food", notes: [{ text: "Pastel de nata", done: false }, { text: "Time Out Market", done: false }] }, { text: "Places", notes: [{ text: "Belém Tower", done: false }] }, { text: "Book the flights", done: false, updated: "2026-12-20T10:00:00Z" }, { text: "Learn to say thank you", done: true, updated: "2026-11-30T10:00:00Z" }] }] }].concat(w.all)); w.open() },
       function() { w.focusList(); w.cursor = 0; key(Qt.Key_Right) }, function() { key(Qt.Key_Right) }, function() { shot("subfolders") }
     ]
   })
@@ -258,7 +265,9 @@ ShellRoot {
       if (component.status !== Component.Ready) throw new Error(component.errorString())
       w = component.createObject(host, {})
     },
-    function() { var start = Date.now(); w.open(); w.view; under("open", Date.now() - start, 60) },
+    function() { var start = Date.now(); w.open(); w.view; 
+      // Only the speed suite runs alone; beside others this says how busy they are.
+      if (Quickshell.env("SUITE") === "speed") under("open", Date.now() - start, 60) },
     function() {
       events = eventMaker.createObject(w.view)
       var item = w.view

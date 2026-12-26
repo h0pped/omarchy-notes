@@ -3,10 +3,13 @@ import QtQuick
 QtObject {
   // Pure list operations. Each returns a new array and leaves its input alone.
   //
-  // The file is one list. An entry is a note, { text, done }, or a folder,
+  // The file is one list. An entry is a note, { text, done, updated }, or a folder,
   // { text, notes: [entry, ...] }, which can hold other folders. No two folders
   // in the same place share a name, so the names on the way to one tell which it
   // is. A path is those names with line breaks between; "" is the top of the list.
+  //
+  // `updated` says when a note was last written or ticked, as in
+  // 2026-12-26T14:05:00Z. Notes from before there were dates have none.
 
   readonly property int maxNotes: 500
   readonly property int maxLength: 1000
@@ -33,12 +36,30 @@ QtObject {
     for (var i = 0; i < data.length; i++) {
       var n = data[i]
       if (!n || typeof n.text !== "string" || n.text.length > maxLength) return null
-      if (n.notes === undefined) { entries.push({ text: n.text, done: n.done === true }); continue }
+      if (n.notes === undefined) { entries.push(note(n.text, n.done === true, n.updated)); continue }
       var inside = parseList(n.notes), name = n.text.replace(/\n/g, " ")
       if (!inside || name === "" || name.length > maxName || hasFolder(entries, name)) return null
       entries.push({ text: name, notes: inside })
     }
     return entries
+  }
+
+  function note(text, done, updated) {
+    return isDate(updated) ? { text: text, done: done, updated: updated } : { text: text, done: done }
+  }
+
+  // A date that isn't one is left out; it is no reason to refuse the file.
+  // Goes by its looks, as every date is looked at each time the file is read.
+  readonly property var datePattern: /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?Z$/
+  function isDate(value) { return typeof value === "string" && datePattern.test(value) }
+
+  function stamp(date) { return date.toISOString().replace(/\.\d+Z$/, "Z") }
+
+  // How to show a date, as short as it can be: the time today, else the day, and
+  // the year when it is another one.
+  function dateFormat(date, today) {
+    if (date.getFullYear() !== today.getFullYear()) return "d MMM yyyy"
+    return date.getMonth() === today.getMonth() && date.getDate() === today.getDate() ? "HH:mm" : "d MMM"
   }
 
   function serialize(entries) { return JSON.stringify(entries, null, 2) + "\n" }
@@ -159,7 +180,7 @@ QtObject {
     return list.slice(0, at).concat([entry], list.slice(at))
   }
 
-  function add(list, text) { return put(list, { text: text, done: false }) }
+  function add(list, text, at) { return put(list, note(text, false, at)) }
 
   function addFolder(list, name) { return put(list, { text: name, notes: [] }) }
 
@@ -167,15 +188,15 @@ QtObject {
     return list.map(function(n, i) { return i === index ? entry : n })
   }
 
-  function rename(list, index, text) {
+  function rename(list, index, text, at) {
     var n = list[index]
-    return replace(list, index, isFolder(n) ? { text: text, notes: n.notes } : { text: text, done: n.done })
+    return replace(list, index, isFolder(n) ? { text: text, notes: n.notes } : note(text, n.done, at))
   }
 
   // Ticks the notes from one row to another, or unticks them when all are ticked.
-  function toggle(list, from, to) {
+  function toggle(list, from, to, at) {
     var done = list.slice(from, to + 1).some(function(n) { return !isFolder(n) && !n.done })
-    return list.map(function(n, i) { return i < from || i > to || isFolder(n) ? n : { text: n.text, done: done } })
+    return list.map(function(n, i) { return i < from || i > to || isFolder(n) || n.done === done ? n : note(n.text, done, at) })
   }
 
   function move(list, from, to) {

@@ -87,6 +87,10 @@ A note can have several lines, up to 1000 characters in all. Closing the panel i
 
 Undo covers every change made in the panel. Once another program changes the file there is nothing to undo, so that its changes aren't lost.
 
+## Dates
+
+Each note shows when it was last written or ticked: the time if that was today, else the day. The highlighted row has its buttons there instead. Notes from before version 1.8 get a date with their next change.
+
 ## Search
 
 Results appear as you type, best match first and finished notes last. `↑` `↓` choose, `Enter` goes to the note where it lives, `Esc` goes back.

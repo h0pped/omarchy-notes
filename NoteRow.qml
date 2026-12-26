@@ -5,7 +5,8 @@ import qs.Commons as Commons
 import qs.Ui
 
 // One note: a checkbox and its text, cut to a few lines until expanded. A
-// folder has its icon for the checkbox and says how many open notes it holds.
+// folder has its icon for the checkbox and says how many open notes it holds,
+// where a note says when it was last updated.
 // The buttons show while the cursor is on the row, and a text box that grows
 // takes the text's place while editing. Both are built only then, to keep long
 // lists light.
@@ -19,6 +20,8 @@ CursorSurface {
   property int maxLength: 1000
   property bool folder: false
   property int openNotes: 0
+  // When the note was last updated, as shown; "" when that isn't known.
+  property string updated: ""
   // Picked up to go to another folder.
   property bool picked: false
   // A search result: styled text with the words marked, and the folder it is in
@@ -132,17 +135,17 @@ CursorSurface {
   }
 
   Loader {
-    active: row.folder && (!row.hasCursor || row.result) && !row.editing
+    active: (row.folder || row.updated !== "") && (!row.hasCursor || row.result) && !row.editing
     anchors.right: parent.right
     anchors.rightMargin: Style.space(10)
     anchors.verticalCenter: parent.verticalCenter
     sourceComponent: Text {
       textFormat: Text.PlainText
-      text: Commons.I18n.formatNumber(row.openNotes) + (Commons.I18n.rightToLeft ? " 󰅁" : " 󰅂")
+      text: row.folder ? Commons.I18n.formatNumber(row.openNotes) + (Commons.I18n.rightToLeft ? " 󰅁" : " 󰅂") : row.updated
       color: row.foreground
-      opacity: 0.6
+      opacity: row.folder ? 0.6 : 0.4
       font.family: row.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: row.folder ? Style.font.bodySmall : Style.font.caption
     }
   }
 

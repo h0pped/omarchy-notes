@@ -161,6 +161,7 @@ Panel {
     folder = ""
     cursor = -1
     firstPage()
+    today = new Date()
     typing = true
     pointer = null
     problem = ""
@@ -197,11 +198,22 @@ Panel {
 
   function reread() { store.reread() }
 
+  function now() { return logic.stamp(new Date()) }
+
+  // The day the panel was opened, which dates are shown by.
+  property var today: new Date()
+  readonly property var dateLocale: Qt.locale(Commons.I18n.formatLocale)
+  function shownDate(updated) {
+    if (!updated) return ""
+    var date = new Date(updated)
+    return isNaN(date.getTime()) ? "" : dateLocale.toString(date, logic.dateFormat(date, today))
+  }
+
   function add(text) {
     var value = logic.clean(text)
     if (value === "") return false
     if (logic.count(all) >= logic.maxNotes) { problem = strings.t("error.full"); return false }
-    return save(logic.add(notes, value))
+    return save(logic.add(notes, value, now()))
   }
 
   // Adds the note and goes on writing it on a new line.
@@ -303,7 +315,7 @@ Panel {
   function toggleDone(index) {
     var inside = targets(index).length > 1
     var from = inside ? firstSelected : index, to = inside ? lastSelected : index
-    if (targets(index).some(function(n) { return !logic.isFolder(n) })) save(logic.toggle(notes, from, to))
+    if (targets(index).some(function(n) { return !logic.isFolder(n) })) save(logic.toggle(notes, from, to, now()))
   }
 
   function startEdit(index, more) {
@@ -326,7 +338,7 @@ Panel {
     if (value === "" || value === notes[index].text) return
     var taken = named ? logic.folderIndex(notes, value) : -1
     if (taken >= 0 && taken !== index) { problem = strings.t("error.folderExists"); return }
-    save(logic.rename(notes, index, value))
+    save(logic.rename(notes, index, value, now()))
   }
 
   // Says so once it is done. The text goes in through stdin, as a big folder is too long for an argument.
@@ -877,6 +889,7 @@ Panel {
                 editing: root.editIndex === index
                 draft: root.editDraft
                 maxLength: folder ? logic.maxName : logic.maxLength
+                updated: folder ? "" : root.shownDate(note.updated)
                 linked: folder ? "" : logic.linked(note.text)
                 foreground: root.foreground
                 fontFamily: root.fontFamily

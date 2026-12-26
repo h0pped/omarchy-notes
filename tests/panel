@@ -21,7 +21,7 @@ if [[ $suite == layout ]]; then
 fi
 
 case $suite in
-  long | speed) jq -n '[range(500) | {text: "Sample note number \(.)", done: false}]' ;;
+  long | speed) jq -n '[range(500) | {text: "Sample note number \(.)", done: false, updated: "2026-01-02T03:04:05Z"}]' ;;
   copybig) jq -n '[{text: "Big", notes: [range(400) | {text: ("\(.) " + "я" * 990), done: false}]}]' ;;
   *) cat "$here/notes.json" ;;
 esac >"$work/data/quick-notes/notes.json"

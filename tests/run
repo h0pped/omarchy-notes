@@ -13,7 +13,7 @@ together() {
   for suite; do ./panel $suite & jobs+=($!); done
   for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 }
-together keys steady long copy copyterminal copysearch copybig
+together dates keys steady long copy copyterminal copysearch copybig
 together edit undo hints link linkclick claude claudefolder claudesub
 # English, Russian, Ukrainian with nothing beside it, Bulgarian and Serbian
 together subfolders select copyselect claudeselect layout:us:0 layout:us,ru:1 layout:ua:0 layout:us,bg:1 layout:rs:0

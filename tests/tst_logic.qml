@@ -29,6 +29,27 @@ TestCase {
     bad.forEach(function(text) { verify(logic.parse(text) === null, text.slice(0, 60)) })
   }
 
+  function test_dates_what_is_written_or_ticked() {
+    var at = "2026-12-26T14:05:00Z", old = "2025-01-02T03:04:05Z", dated = { text: "a", done: true, updated: old }
+    same(logic.parse(JSON.stringify([dated])), [dated])
+    ;["yesterday", "2026-99-99T10:00:00Z", 5, null, "<b>"].forEach(function(bad) {
+      same(logic.parse(JSON.stringify([{ text: "a", updated: bad }])), [note("a")])
+    })
+    compare(logic.stamp(new Date(Date.UTC(2026, 11, 26, 14, 5, 0, 7))), at)
+    compare(logic.add([dated], "b", at)[0].updated, at)
+    compare(logic.rename([dated], 0, "b", at)[0].updated, at)
+    same(logic.toggle([dated, note("b")], 0, 1, at).map(function(n) { return n.updated }), [old, at])
+    compare(logic.transfer([folder("F"), dated], dated, "", "F")[0].notes[0].updated, old)
+    verify(logic.rename([folder("F")], 0, "G", at)[0].updated === undefined)
+  }
+
+  function test_shows_dates_short() {
+    var today = new Date(2026, 11, 26, 9)
+    compare(logic.dateFormat(new Date(2026, 11, 26, 0, 1), today), "HH:mm")
+    compare(logic.dateFormat(new Date(2026, 11, 25, 23, 59), today), "d MMM")
+    compare(logic.dateFormat(new Date(2025, 11, 26, 9), today), "d MMM yyyy")
+  }
+
   function test_adds_below_the_folders() {
     same(texts(logic.add([folder("Work"), note("a")], "new")), ["Work", "new", "a"])
   }
